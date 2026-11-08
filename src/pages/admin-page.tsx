@@ -1,16 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronLeft, ChevronRight, ExternalLink, Loader2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink } from "lucide-react";
 import {
   getDirectoryUsers,
   getRuntimeInfo,
-  setDirectoryUserDisabled,
   type DirectoryPage,
-  type DirectoryUser,
   type RuntimeInfo,
 } from "@/admin-api";
 import { logtoAdminEndpoint } from "@/auth";
+import { AdminExtensionsCard } from "@/components/admin-extensions-card";
 import { AppShell } from "@/components/app-shell";
+import { useExtensionCatalog } from "@/hooks/use-extension-catalog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -21,15 +21,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
@@ -57,6 +48,15 @@ function failure(error: unknown): RequestFailure {
     message: error instanceof Error ? error.message : String(error),
     status: error instanceof RuntimeApiError ? error.status : undefined,
   };
+}
+
+function formatFirstSeen(value?: number | null): string {
+  if (value == null) return "—";
+  return new Intl.DateTimeFormat("en", {
+    dateStyle: "short",
+    timeStyle: "short",
+    hourCycle: "h23",
+  }).format(new Date(value * 1000));
 }
 
 function RequestError({
@@ -155,19 +155,15 @@ function SystemOverview() {
   );
 }
 
-export default function AdminPage({ currentUserId }: { currentUserId: string | null }) {
+export default function AdminPage() {
   const { t } = useTranslation("common");
+  const extensionCatalog = useExtensionCatalog();
   const [view, setView] = useState<"overview" | "scheduled-tasks">("overview");
   const [page, setPage] = useState(1);
   const [directory, setDirectory] = useState<DirectoryPage | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<RequestFailure | null>(null);
   const [revision, setRevision] = useState(0);
-  const [pendingId, setPendingId] = useState<string | null>(null);
-  const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
-  const [disableTarget, setDisableTarget] = useState<DirectoryUser | null>(null);
-  const updateController = useRef<AbortController | null>(null);
-  const updateRevision = useRef(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -188,44 +184,6 @@ export default function AdminPage({ currentUserId }: { currentUserId: string | n
       });
     return () => controller.abort();
   }, [page, revision]);
-
-  useEffect(() => () => {
-    updateRevision.current += 1;
-    updateController.current?.abort();
-  }, []);
-
-  async function updateUser(user: DirectoryUser, disabled: boolean) {
-    if (disabled && user.id === currentUserId) return;
-    const operation = ++updateRevision.current;
-    updateController.current?.abort();
-    const controller = new AbortController();
-    updateController.current = controller;
-    setPendingId(user.id);
-    setRowErrors((current) => {
-      const next = { ...current };
-      delete next[user.id];
-      return next;
-    });
-    try {
-      const updated = await setDirectoryUserDisabled(user.id, disabled, controller.signal);
-      if (controller.signal.aborted || operation !== updateRevision.current) return;
-      setDirectory((current) =>
-        current
-          ? { ...current, data: current.data.map((row) => row.id === updated.id ? updated : row) }
-          : current,
-      );
-      setDisableTarget(null);
-    } catch (reason: unknown) {
-      if (!isAbort(reason) && operation === updateRevision.current) {
-        setRowErrors((current) => ({ ...current, [user.id]: failure(reason).message }));
-      }
-    } finally {
-      if (operation === updateRevision.current) {
-        setPendingId(null);
-        updateController.current = null;
-      }
-    }
-  }
 
   const totalPages = Math.max(1, directory?.meta.total_pages ?? 1);
 
@@ -254,13 +212,19 @@ export default function AdminPage({ currentUserId }: { currentUserId: string | n
 
             <SystemOverview />
 
+            <AdminExtensionsCard
+              catalog={extensionCatalog.catalog}
+              loading={extensionCatalog.loading}
+              error={extensionCatalog.error}
+              onApplyState={extensionCatalog.applyExtensionState}
+            />
+
             <Card>
               <CardHeader>
                 <CardTitle>{t("admin.directory.title")}</CardTitle>
                 <CardDescription>{t("admin.directory.description")}</CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
-                <p className="text-sm text-muted-foreground">{t("admin.directory.disableBoundary")}</p>
                 {loading ? (
                   <div className="space-y-2">
                     {Array.from({ length: 5 }, (_, index) => (
@@ -279,60 +243,26 @@ export default function AdminPage({ currentUserId }: { currentUserId: string | n
                       <TableRow>
                         <TableHead>{t("admin.directory.user")}</TableHead>
                         <TableHead>{t("admin.directory.email")}</TableHead>
+                        <TableHead>{t("admin.directory.firstSeen")}</TableHead>
                         <TableHead>{t("admin.directory.status")}</TableHead>
-                        <TableHead className="text-right">{t("admin.directory.action")}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {directory.data.map((user) => {
-                        const isCurrent = user.id === currentUserId;
-                        const isPending = pendingId === user.id;
-                        return (
-                          <TableRow key={user.id}>
-                            <TableCell>
-                              <div className="font-medium">{user.name || user.email || user.id}</div>
-                              <div className="max-w-64 truncate text-xs text-muted-foreground">{user.id}</div>
-                            </TableCell>
-                            <TableCell>{user.email || "—"}</TableCell>
-                            <TableCell>
-                              <Badge variant={user.disabled ? "destructive" : "secondary"}>
-                                {user.disabled ? t("admin.directory.disabled") : user.status}
-                              </Badge>
-                            </TableCell>
-                            <TableCell className="text-right">
-                              <div className="flex flex-col items-end gap-1">
-                                {isCurrent && !user.disabled ? (
-                                  <span className="text-xs text-muted-foreground">
-                                    {t("admin.directory.currentUser")}
-                                  </span>
-                                ) : (
-                                  <Button
-                                    variant={user.disabled ? "outline" : "destructive"}
-                                    size="sm"
-                                    disabled={pendingId !== null}
-                                    onClick={() => {
-                                      if (user.disabled) void updateUser(user, false);
-                                      else setDisableTarget(user);
-                                    }}
-                                  >
-                                    {isPending && <Loader2 className="animate-spin" />}
-                                    {isPending
-                                      ? t("admin.directory.saving")
-                                      : user.disabled
-                                        ? t("admin.directory.enable")
-                                        : t("admin.directory.disable")}
-                                  </Button>
-                                )}
-                                {rowErrors[user.id] && (
-                                  <span className="max-w-56 whitespace-normal text-xs text-destructive">
-                                    {rowErrors[user.id]}
-                                  </span>
-                                )}
-                              </div>
-                            </TableCell>
-                          </TableRow>
-                        );
-                      })}
+                      {directory.data.map((user) => (
+                        <TableRow key={user.id}>
+                          <TableCell>
+                            <div className="font-medium">{user.name || user.email || user.id}</div>
+                            <div className="max-w-64 truncate text-xs text-muted-foreground">{user.id}</div>
+                          </TableCell>
+                          <TableCell>{user.email || "—"}</TableCell>
+                          <TableCell>{formatFirstSeen(user.created_at)}</TableCell>
+                          <TableCell>
+                            <Badge variant={user.disabled ? "destructive" : "secondary"}>
+                              {user.disabled ? t("admin.directory.disabled") : user.status}
+                            </Badge>
+                          </TableCell>
+                        </TableRow>
+                      ))}
                     </TableBody>
                   </Table>
                 ) : null}
@@ -349,7 +279,7 @@ export default function AdminPage({ currentUserId }: { currentUserId: string | n
                     <Button
                       variant="outline"
                       size="sm"
-                      disabled={loading || page <= 1 || pendingId !== null}
+                      disabled={loading || page <= 1}
                       onClick={() => setPage((value) => value - 1)}
                     >
                       <ChevronLeft />
@@ -358,7 +288,7 @@ export default function AdminPage({ currentUserId }: { currentUserId: string | n
                     <Button
                       variant="outline"
                       size="sm"
-                      disabled={loading || page >= totalPages || pendingId !== null}
+                      disabled={loading || page >= totalPages}
                       onClick={() => setPage((value) => value + 1)}
                     >
                       {t("admin.directory.next")}
@@ -372,47 +302,6 @@ export default function AdminPage({ currentUserId }: { currentUserId: string | n
         </main>
         )}
       </AppShell>
-
-      <Dialog
-        open={disableTarget !== null}
-        onOpenChange={(open) => {
-          if (!open && pendingId === null) setDisableTarget(null);
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t("admin.directory.confirmTitle")}</DialogTitle>
-            <DialogDescription>
-              {t("admin.directory.confirmDescription", {
-                user: disableTarget?.name || disableTarget?.email || disableTarget?.id || "",
-              })}
-            </DialogDescription>
-          </DialogHeader>
-          <p className="text-sm text-muted-foreground">{t("admin.directory.disableBoundary")}</p>
-          {disableTarget && rowErrors[disableTarget.id] && (
-            <p role="alert" className="text-sm text-destructive">
-              {rowErrors[disableTarget.id]}
-            </p>
-          )}
-          <DialogFooter>
-            <DialogClose asChild>
-              <Button variant="outline" disabled={pendingId !== null}>
-                {t("admin.directory.cancel")}
-              </Button>
-            </DialogClose>
-            <Button
-              variant="destructive"
-              disabled={pendingId !== null || disableTarget === null}
-              onClick={() => {
-                if (disableTarget) void updateUser(disableTarget, true);
-              }}
-            >
-              {pendingId !== null && <Loader2 className="animate-spin" />}
-              {pendingId !== null ? t("admin.directory.saving") : t("admin.directory.confirmDisable")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </TooltipProvider>
   );
 }

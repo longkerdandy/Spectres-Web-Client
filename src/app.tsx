@@ -1,8 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CopilotKit } from "@copilotkit/react-core/v2";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AppShell } from "@/components/app-shell";
-import { viewFor } from "@/extensions";
+import {
+  navItems as extensionNavItems,
+  toolCardComponents,
+  viewFor,
+} from "@/extensions";
+import { useExtensionCatalog } from "@/hooks/use-extension-catalog";
+import { useTranslation } from "react-i18next";
 import { AGENT_ID, createAgent, setAgentThreadId } from "./ag-ui";
 import { loadThreadId, resetThreadId, saveThreadId } from "./thread";
 import {
@@ -16,13 +23,33 @@ import ChatPage from "./pages/chat-page";
 import ScheduledTasksPage from "./pages/scheduled-tasks-page";
 
 export default function App() {
+  const { t } = useTranslation("common");
   const [threadId, setThreadId] = useState(loadThreadId);
   const [hasExplicitThreadId, setHasExplicitThreadId] = useState(false);
   const [view, setView] = useState<ViewId>("chat");
+  const [extensionViewDisabled, setExtensionViewDisabled] = useState(false);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [sessionsLoading, setSessionsLoading] = useState(true);
   const [sessionsError, setSessionsError] = useState<Error | null>(null);
   const [agent] = useState(() => createAgent(threadId));
+  const extensionCatalog = useExtensionCatalog();
+  const enabledExtensionIds = useMemo(
+    () =>
+      new Set(
+        extensionCatalog.catalog?.items
+          .filter((extension) => extension.enabled)
+          .map((extension) => extension.id),
+      ),
+    [extensionCatalog.catalog],
+  );
+  const enabledNavItems = useMemo(
+    () => extensionNavItems(enabledExtensionIds),
+    [enabledExtensionIds],
+  );
+  const enabledToolCards = useMemo(
+    () => toolCardComponents(enabledExtensionIds),
+    [enabledExtensionIds],
+  );
 
   useEffect(() => {
     setAgentThreadId(agent, threadId);
@@ -77,6 +104,7 @@ export default function App() {
   const handleResetThread = useCallback(() => {
     setThreadId(resetThreadId());
     setHasExplicitThreadId(false);
+    setExtensionViewDisabled(false);
     setView("chat");
   }, []);
 
@@ -84,7 +112,13 @@ export default function App() {
     saveThreadId(sessionId);
     setThreadId(sessionId);
     setHasExplicitThreadId(true);
+    setExtensionViewDisabled(false);
     setView("chat");
+  }, []);
+
+  const handleSelectView = useCallback((nextView: ViewId) => {
+    setExtensionViewDisabled(false);
+    setView(nextView);
   }, []);
 
   const handleRenameSession = useCallback(
@@ -120,7 +154,20 @@ export default function App() {
     }
   }, [threadId, refreshSessions]);
 
-  const extensionView = view === "chat" ? undefined : viewFor(view);
+  useEffect(() => {
+    if (
+      extensionCatalog.catalog &&
+      view !== "chat" &&
+      view !== "scheduled-tasks" &&
+      !viewFor(view, enabledExtensionIds)
+    ) {
+      setExtensionViewDisabled(true);
+      setView("chat");
+    }
+  }, [enabledExtensionIds, extensionCatalog.catalog, view]);
+
+  const extensionView =
+    view === "chat" ? undefined : viewFor(view, enabledExtensionIds);
 
   return (
     <TooltipProvider>
@@ -130,7 +177,10 @@ export default function App() {
         sessions={sessions}
         sessionsLoading={sessionsLoading}
         sessionsError={sessionsError}
-        onSelectView={setView}
+        extensionItems={enabledNavItems}
+        extensionCatalogLoading={extensionCatalog.loading}
+        extensionCatalogError={extensionCatalog.error}
+        onSelectView={handleSelectView}
         onResetThread={handleResetThread}
         onSelectSession={handleSelectSession}
         onRenameSession={handleRenameSession}
@@ -144,12 +194,24 @@ export default function App() {
         >
           {/* Kept mounted while non-chat views are shown so the conversation
               state survives view switches. */}
-          <div className={view === "chat" ? "h-full" : "hidden"}>
-            <ChatPage
-              threadId={threadId}
-              hasExplicitThreadId={hasExplicitThreadId}
-              onRunFinalized={handleRunFinalized}
-            />
+          <div
+            className={view === "chat" ? "flex h-full flex-col" : "hidden"}
+          >
+            {extensionViewDisabled && (
+              <Alert>
+                <AlertDescription>
+                  {t("extensions.activeViewDisabled")}
+                </AlertDescription>
+              </Alert>
+            )}
+            <div className="min-h-0 flex-1">
+              <ChatPage
+                threadId={threadId}
+                hasExplicitThreadId={hasExplicitThreadId}
+                toolCards={enabledToolCards}
+                onRunFinalized={handleRunFinalized}
+              />
+            </div>
           </div>
         </CopilotKit>
         {extensionView && <extensionView.component />}

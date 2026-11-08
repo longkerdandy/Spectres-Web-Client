@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, type ComponentType } from "react";
 import {
   CopilotChat,
   CopilotChatConfigurationProvider,
@@ -9,7 +9,6 @@ import type { CopilotChatLabels } from "@copilotkit/react-core/v2";
 import type { Message } from "@ag-ui/core";
 import { useTranslation } from "react-i18next";
 import { AGENT_ID } from "@/ag-ui";
-import { toolCardComponents } from "@/extensions";
 import { getSession, type SessionMessage } from "@/sessions-api";
 
 /** Keys of `CopilotChatLabels` sourced from the `common` namespace. */
@@ -35,9 +34,6 @@ const LABEL_KEYS = [
   "modalHeaderTitle",
   "welcomeMessageText",
 ] as const satisfies readonly (keyof CopilotChatLabels)[];
-
-/** Extension tool-card registrars are build-time static; scan once. */
-const TOOL_CARDS = toolCardComponents();
 
 function flattenContent(content: unknown): string {
   if (typeof content === "string") return content;
@@ -77,6 +73,7 @@ function toAgUiMessages(history: SessionMessage[] | undefined): Message[] {
 interface ChatPageProps {
   threadId: string;
   hasExplicitThreadId: boolean;
+  toolCards: ComponentType[];
   onRunFinalized?: () => void;
 }
 
@@ -134,7 +131,7 @@ export default function ChatPage(props: ChatPageProps) {
       threadId={props.threadId}
       hasExplicitThreadId={props.hasExplicitThreadId}
     >
-      {TOOL_CARDS.map((ToolCards, index) => (
+      {props.toolCards.map((ToolCards, index) => (
         <ToolCards key={index} />
       ))}
       <ChatContent {...props} />

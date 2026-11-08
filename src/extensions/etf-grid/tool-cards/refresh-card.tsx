@@ -5,7 +5,7 @@ import type { RefreshGridData } from "../tool-types";
 import { ToolCardFrame, type ToolCardProps } from "./frame";
 
 function RefreshBody({ data }: { data: RefreshGridData }) {
-  const { t } = useTranslation("etf-grid");
+  const { t } = useTranslation("etf_grid");
   const sync = syncNotice(t, data);
   const compute = computeNotice(t, data);
   return (
@@ -31,7 +31,7 @@ function RefreshBody({ data }: { data: RefreshGridData }) {
  * recomputed signal count, per-source failures as warnings.
  */
 export function RefreshToolCard({ status, result }: ToolCardProps) {
-  const { t } = useTranslation("etf-grid");
+  const { t } = useTranslation("etf_grid");
   return (
     <ToolCardFrame
       icon={RefreshCw}

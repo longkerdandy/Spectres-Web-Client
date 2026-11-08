@@ -6,7 +6,7 @@ import { formatInt, formatMoney, formatPrice } from "../format";
 import { Field, ToolCardFrame, type ToolCardProps } from "./frame";
 
 function ReceiptBody({ trade }: { trade: Trade }) {
-  const { t } = useTranslation("etf-grid");
+  const { t } = useTranslation("etf_grid");
   return (
     <div className="space-y-1 text-xs">
       <div className="flex flex-wrap items-center gap-2">
@@ -42,7 +42,7 @@ function ReceiptBody({ trade }: { trade: Trade }) {
  * gate — the Runtime has already executed the write.
  */
 export function ReceiptToolCard({ status, result }: ToolCardProps) {
-  const { t } = useTranslation("etf-grid");
+  const { t } = useTranslation("etf_grid");
   return (
     <ToolCardFrame
       icon={ReceiptText}

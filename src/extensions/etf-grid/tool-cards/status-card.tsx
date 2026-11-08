@@ -17,7 +17,7 @@ import {
 import { Field, ToolCardFrame, type ToolCardProps } from "./frame";
 
 function SymbolBlock({ row }: { row: SymbolStatus }) {
-  const { t } = useTranslation("etf-grid");
+  const { t } = useTranslation("etf_grid");
   const unrealizedClass = signedClassName(row.unrealized);
   return (
     <div className="space-y-1">
@@ -78,7 +78,7 @@ function SymbolBlock({ row }: { row: SymbolStatus }) {
 
 /** Chat card for the `get_grid_status` tool: compact per-symbol status. */
 export function StatusToolCard({ status, result }: ToolCardProps) {
-  const { t } = useTranslation("etf-grid");
+  const { t } = useTranslation("etf_grid");
   return (
     <ToolCardFrame
       icon={ChartColumn}

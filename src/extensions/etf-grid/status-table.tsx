@@ -25,7 +25,7 @@ import {
 } from "./format";
 
 export function OrderRow({ order }: { order: GridOrder }) {
-  const { t } = useTranslation("etf-grid");
+  const { t } = useTranslation("etf_grid");
   return (
     <div className="flex items-center gap-1">
       <Badge variant="outline" className={sideClassName(order.side)}>
@@ -47,7 +47,7 @@ export function OrderRow({ order }: { order: GridOrder }) {
 }
 
 export function SignalCell({ signal }: { signal: SignalSnapshot }) {
-  const { t } = useTranslation("etf-grid");
+  const { t } = useTranslation("etf_grid");
   const triggered = signal.orders.filter((order) => order.kind === "triggered");
   const pendingBuy = signal.orders.find(
     (order) => order.side === "buy" && order.kind === "pending",
@@ -86,7 +86,7 @@ export function SignalCell({ signal }: { signal: SignalSnapshot }) {
 }
 
 export function GateCell({ signal }: { signal: SignalSnapshot | null }) {
-  const { t } = useTranslation("etf-grid");
+  const { t } = useTranslation("etf_grid");
   if (!signal || !signal.gate_closed) {
     return <span className="text-xs text-muted-foreground">{EM_DASH}</span>;
   }
@@ -100,7 +100,7 @@ export function GateCell({ signal }: { signal: SignalSnapshot | null }) {
 }
 
 function StatusRow({ row }: { row: SymbolStatus }) {
-  const { t } = useTranslation("etf-grid");
+  const { t } = useTranslation("etf_grid");
   const unrealizedClass = signedClassName(row.unrealized);
   return (
     <TableRow>
@@ -167,7 +167,7 @@ function StatusRow({ row }: { row: SymbolStatus }) {
 }
 
 export function StatusTable({ status }: { status: SymbolStatus[] }) {
-  const { t } = useTranslation("etf-grid");
+  const { t } = useTranslation("etf_grid");
   return (
     <Card>
       <CardHeader className="flex-row items-center justify-between">

@@ -41,7 +41,7 @@ interface LedgerProps {
 }
 
 export function SideBadge({ side }: { side: Trade["side"] }) {
-  const { t } = useTranslation("etf-grid");
+  const { t } = useTranslation("etf_grid");
   return (
     <Badge variant="outline" className={sideClassName(side)}>
       {t(`ledger.side.${side}`)}
@@ -57,7 +57,7 @@ interface TradeRequest {
 }
 
 export function Ledger({ symbols, onTradeRecorded }: LedgerProps) {
-  const { t } = useTranslation("etf-grid");
+  const { t } = useTranslation("etf_grid");
   const [symbol, setSymbol] = useState(ALL_SYMBOLS);
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
@@ -96,13 +96,13 @@ export function Ledger({ symbols, onTradeRecorded }: LedgerProps) {
         setError(null);
       } catch (loadError) {
         if (controller.signal.aborted) return;
-        setError(errorMessage(loadError));
+        setError(errorMessage(loadError, t("common:extensions.disabledRequest")));
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
     })();
     return () => controller.abort();
-  }, [request]);
+  }, [request, t]);
 
   function applyFilters() {
     setRequest({

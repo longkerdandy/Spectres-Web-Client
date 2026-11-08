@@ -24,7 +24,7 @@ interface Notice {
 }
 
 export default function GridPage() {
-  const { t } = useTranslation("etf-grid");
+  const { t } = useTranslation("etf_grid");
   const [status, setStatus] = useState<SymbolStatus[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -49,11 +49,11 @@ export default function GridPage() {
       setLoadError(null);
     } catch (error) {
       if (controller.signal.aborted) return;
-      setLoadError(errorMessage(error));
+      setLoadError(errorMessage(error, t("common:extensions.disabledRequest")));
     } finally {
       if (statusControllerRef.current === controller) setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     void loadStatus();
@@ -89,7 +89,7 @@ export default function GridPage() {
         setNotice({
           variant: "destructive",
           title: t("notice.syncFailed"),
-          description: errorMessage(error),
+          description: errorMessage(error, t("common:extensions.disabledRequest")),
         });
       }
     } finally {
@@ -120,7 +120,7 @@ export default function GridPage() {
         setNotice({
           variant: "destructive",
           title: t("notice.computeFailed"),
-          description: errorMessage(error),
+          description: errorMessage(error, t("common:extensions.disabledRequest")),
         });
       }
     } finally {

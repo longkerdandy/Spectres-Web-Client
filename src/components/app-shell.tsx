@@ -61,11 +61,8 @@ import {
   type NavItem,
   type ViewId,
 } from "@/nav";
-import { navItems as extensionNavItems, type ExtensionNavEntry } from "@/extensions";
+import type { ExtensionNavEntry } from "@/extensions";
 import type { Session } from "@/sessions-api";
-
-/** Eagerly discovered at build time; constant for the app's lifetime. */
-const extensionItems = extensionNavItems();
 
 interface AppShellProps {
   activeView?: ViewId;
@@ -73,6 +70,9 @@ interface AppShellProps {
   sessions?: Session[];
   sessionsLoading?: boolean;
   sessionsError?: Error | null;
+  extensionItems?: ExtensionNavEntry[];
+  extensionCatalogLoading?: boolean;
+  extensionCatalogError?: Error | null;
   onSelectView?: (view: ViewId) => void;
   onResetThread?: () => void;
   onSelectSession?: (sessionId: string) => void;
@@ -97,6 +97,9 @@ export function AppShell({
   sessions = [],
   sessionsLoading = false,
   sessionsError = null,
+  extensionItems = [],
+  extensionCatalogLoading = false,
+  extensionCatalogError = null,
   onSelectView,
   onResetThread,
   onSelectSession,
@@ -279,7 +282,6 @@ export function AppShell({
         <SidebarContent>
           {mode === "admin" ? (
             <SidebarGroup>
-              <SidebarGroupLabel>{t("admin.console")}</SidebarGroupLabel>
               <SidebarGroupContent>
                 <SidebarMenu>
                   <SidebarMenuItem>
@@ -321,6 +323,24 @@ export function AppShell({
                         <CollapsibleContent>
                           <SidebarMenuSub>
                             {extensionItems.map(renderExtensionNavItem)}
+                            {extensionCatalogLoading &&
+                            extensionItems.length === 0 ? (
+                              <SidebarMenuSubItem className="px-2 py-1.5 text-xs text-muted-foreground">
+                                {t("extensions.loading")}
+                              </SidebarMenuSubItem>
+                            ) : null}
+                            {!extensionCatalogLoading &&
+                            !extensionCatalogError &&
+                            extensionItems.length === 0 ? (
+                              <SidebarMenuSubItem className="px-2 py-1.5 text-xs text-muted-foreground">
+                                {t("extensions.empty")}
+                              </SidebarMenuSubItem>
+                            ) : null}
+                            {extensionCatalogError ? (
+                              <SidebarMenuSubItem className="px-2 py-1.5 text-xs text-muted-foreground">
+                                {t("extensions.loadError")}
+                              </SidebarMenuSubItem>
+                            ) : null}
                           </SidebarMenuSub>
                         </CollapsibleContent>
                       </Collapsible>

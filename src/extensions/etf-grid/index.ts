@@ -11,12 +11,12 @@ import { EtfGridToolCards } from "./tool-cards";
  * chat tool cards.
  */
 export default defineExtension({
-  id: "etf-grid",
+  id: "etf_grid",
   contributes: {
     navItems: [
-      { id: "etf-grid", labelKey: "nav.title", icon: ChartColumn },
+      { id: "etf_grid", labelKey: "nav.title", icon: ChartColumn },
     ],
-    views: [{ id: "etf-grid", component: GridPage }],
+    views: [{ id: "etf_grid", component: GridPage }],
     locales: defineLocales(
       import.meta.glob("./locales/*.json", {
         eager: true,

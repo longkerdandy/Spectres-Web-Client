@@ -5,7 +5,7 @@
 > Runtime project (`../Spectres-Runtime/docs/architecture.md` and
 > `docs/adr/`); this document covers only the frontend.
 >
-> Last updated: 2026-11-06 · Covers: v0.4.2 (Scheduled Task Management)
+> Last updated: 2026-11-07 · Covers: v0.4.3 (Built-in Extension Enablement)
 
 ---
 
@@ -152,19 +152,27 @@ The thinnest layer — everything above is library code:
   the new one appears. Admin mode never mounts `App`, `ChatPage`, CopilotKit,
   a thread agent, or extension views.
 - **App shell** (`src/components/app-shell.tsx`): the sidebar frame built
-  from shadcn Sidebar primitives. Assistant mode has the upper nav, Extensions,
-  and a Runtime-backed Recent group listing the user's sessions with
-  switch/rename/delete actions; admin mode exposes Management and Scheduled
-  tasks entries. Both modes share the brand, collapse behavior, user area, and
-  sign-out flow. All copy is resolved from the i18n layer (§4).
+  from shadcn Sidebar primitives. Assistant mode has the upper nav, Runtime-
+  filtered Extensions with loading/error states, and a Runtime-backed Recent
+  group listing the user's sessions with switch/rename/delete actions; admin
+  mode exposes Management and Scheduled tasks entries. Both modes share the
+  brand, collapse behavior, user area, and sign-out flow. All copy is resolved
+  from the i18n layer (§4).
 - **AdminPage** (`src/pages/admin-page.tsx`): owns the local
   `overview | scheduled-tasks` admin view. Its overview reads public `/info`
   for the Runtime name, AgentOS instance version, Agno version, auth mode, and
-  user isolation; it lists and updates the Runtime UserDirectory through
-  `/users`. The page distinguishes directory users from Logto accounts, labels
-  AgentOS rather than Spectres release versions, paginates with response
-  `meta`, and keeps enable/disable pending, confirmation, self-disable, and
-  error states.
+  user isolation; lists the Runtime UserDirectory read-only through `/users`;
+  and manages global built-in Extension states through `/api/v1/extensions`.
+  Extension changes use confirmed, non-optimistic writes and do not mount any
+  ordinary Extension view or AG-UI surface. The Runtime users list remains
+  distinct from Logto accounts and retains pagination and error states.
+- **Extension catalog state** (`src/extension-state-api.ts` and
+  `src/hooks/use-extension-catalog.ts`): typed authenticated GET/PATCH wrappers
+  plus per-role-surface in-memory loading, failure, and abort handling. Each
+  surface fetches once when mounted, and a full browser reload obtains current
+  states; there are no manual catalog refresh controls. Runtime states are never
+  persisted in browser storage; PATCH responses update known rows without
+  optimistic toggles.
 - **Navigation registry** (`src/nav.ts`): core sidebar entries are typed
   data (`NavItem` / `ExtensionGroup`) holding translation **keys**, not copy.
   Extension entries are **not** registered here — they come from the extension
@@ -219,34 +227,38 @@ hand-registers a Runtime-extension entry again.
 - **Extension = one self-contained directory** under `src/extensions/<id>/`,
   holding its own views, API client, types, components, and locale files.
   Nothing about a extension lives outside its directory.
-- **Contract** (`src/extensions/types.ts`): `defineExtension({ id, contributes })`.
-  `contributes` is an **extension-point bag** — the platform defines typed
-  points (`navItems` for the sidebar Extensions group, `views` for main-area
-  pages, `locales` for translation bundles, `toolCards` for chat
-  tool-card renderers) and extensions declare contributions. New points are
-  new optional fields, so existing extensions never change when the platform
-  grows one. Extension ids match the Runtime extension name
-  (`etf-grid` ↔ `etf_grid`).
-- **Discovery** (`src/extensions/index.ts`): `import.meta.glob("./*/index.ts",
-  { eager: true })` — every extension directory's manifest is bundled at
-  build time. This is the platform's **only** scan of the extensions tree;
-  everything else (nav items, views, locale bundles, tool cards) arrives
-  through the typed manifest. Presence in the tree is the only opt-in (no
-  enable/disable gating), and a wrong-shaped manifest fails
-  `npm run typecheck` through `defineExtension` — fail-loud, never silently
-  degraded. The registry aggregates contributions by extension point:
-  `navItems()` (each entry carrying its extension's i18n namespace),
-  `viewFor(id)`, and `toolCardComponents()`.
+- **Contract** (`src/extensions/types.ts`): `defineExtension({ id,
+  contributes })`. The shared Web/Runtime `id` exactly matches the Runtime
+  catalog id and is also the frontend i18n namespace (`etf_grid`). There is no
+  separate mapping field or name conversion. `contributes` is an
+  **extension-point bag** — the platform defines typed points (`navItems` for
+  the sidebar Extensions group, `views` for main-area pages, `locales` for
+  translation bundles, `toolCards` for chat tool-card renderers) and extensions
+  declare contributions. New points are new optional fields.
+- **Discovery and activation** (`src/extensions/index.ts`):
+  `import.meta.glob("./*/index.ts", { eager: true })` bundles every extension
+  manifest at build time, including disabled code and locales. Missing or
+  wrongly typed identity fails typecheck; empty or duplicate shared ids fail
+  registry initialization. Selectors `navItems(enabledIds)`, `viewFor(id,
+  enabledIds)`, and `toolCardComponents(enabledIds)` expose only exact Runtime
+  catalog matches currently marked enabled. Unknown Web contributions remain
+  inactive; Runtime entries without Web contributions still appear in admin
+  management with their catalog `id`, `name`, and tooltip `description`.
+  Presentation filtering never replaces Runtime execution guards.
 - **Tool cards** (since v0.2.1): a `toolCards` entry is a registrar
   component that calls CopilotKit's `useRenderTool` once per Runtime tool
   (matched by the stable tool names of `runtime-extensions.md` §6.3) and
-  renders nothing. `ChatPage` mounts all registrars inside the
-  `CopilotKit` provider. Renderers consume the standard AG-UI
-  `TOOL_CALL_*` stream; each tool's `result` string carries the Runtime's
-  §6.5 envelope (`{ok, data}` / `{ok, error}`), parsed by the shared
-  platform helper `src/lib/tool-result.ts`. Tool payloads are bare
-  objects/arrays — the REST pagination envelope does not apply — so
-  extensions keep tool-response types separate from their REST types.
+  renders nothing. `ChatPage` mounts only enabled registrars inside the
+  `CopilotKit` provider. Because the pinned hook has no unmount cleanup, each
+  registrar removes its known named renderers through CopilotKit's existing
+  removal API when disabled. The existing wildcard generic card remains the
+  fallback without remounting Chat or reconstructing tool-message history.
+  Renderers consume the standard AG-UI `TOOL_CALL_*` stream; each tool's
+  `result` string carries the Runtime's §6.5 envelope (`{ok, data}` /
+  `{ok, error}`), parsed by the shared platform helper
+  `src/lib/tool-result.ts`. Tool payloads are bare objects/arrays — the REST
+  pagination envelope does not apply — so extensions keep tool-response types
+  separate from their REST types.
 - **Adding a extension**: create `src/extensions/<id>/index.ts` (default-export
   `defineExtension({...})`) plus its view component — zero edits outside the
   new directory. The sidebar entry and main-area routing appear on the
@@ -256,7 +268,7 @@ hand-registers a Runtime-extension entry again.
   glob; revisit when bundle size forces it), `ExtensionContext` injection,
   npm-distributed third-party extensions.
 
-The first extension, `etf-grid`, is the proving ground: its page talks to the
+The first extension, `etf_grid`, is the proving ground: its page talks to the
 Runtime extension's REST API (grid status, sync/recompute actions, trade
 ledger, manual trade recording), and its tool cards render the extension's
 four AG-UI tools inside the chat stream. Everything lives inside
@@ -289,7 +301,7 @@ complete, so a new language is a data-only addition.
   `document.documentElement.lang`; both update on `languageChanged`.
 - **Namespaces**: `common` for the core shell (nav, user area, chat
   labels); each extension's namespace equals its manifest `id`
-  (`etf-grid`). Components resolve keys via `useTranslation(<ns>)`;
+  (`etf_grid`). Components resolve keys via `useTranslation(<ns>)`;
   cross-namespace references use `t("<ns>:<key>")`.
 - **Synchronous registration**: every supported language's bundles —
   core plus each extension manifest's `contributes.locales` — are folded
@@ -336,10 +348,10 @@ authorization-code flow with PKCE for public clients, via `@logto/react`:
   `AuthGate` handles initialization, sign-in, and `/callback`, then owns
   role resolution for authenticated users. It safely base64url-decodes the
   API access-token payload without verifying it locally: `scopes` selects
-  `admin` only when the array contains `agent_os:admin`, and `sub` powers
-  the self-disable guard. Missing or malformed claims resolve to `user`;
-  an unresolved initial token remains `loading`. Decoded values are
-  presentation state only, never proof of permission.
+  `admin` only when the array contains `agent_os:admin` and a `sub` is present.
+  Missing or malformed claims resolve to `user`; an unresolved initial token
+  remains `loading`. Decoded values are presentation state only, never proof of
+  permission.
 - **Token storage**: entirely inside the Logto SDK; the app never persists
   tokens, decoded scopes, subject, or role state. Access tokens expire after
   1h; `getAccessToken(resource)` refreshes transparently via the refresh
@@ -359,21 +371,23 @@ authorization-code flow with PKCE for public clients, via `@logto/react`:
   URL from `VITE_AGENT_ENDPOINT`, attaches the same Bearer token, parses
   JSON errors, triggers one re-auth path on 401, and does not retry 403.
   Admin and extension clients share this layer; ETF Grid alone maps its
-  unified 422 details. Admin list/update calls accept `AbortSignal` and
-  ignore stale completions after pagination or role/view changes.
+  unified 422 details. Admin list and Extension mutation calls accept
+  `AbortSignal` and ignore stale completions after pagination or role/view
+  changes.
 - **Sign out**: the shell's user area shows the name/email from
   `getIdTokenClaims()` and signs out via `signOut(postLogoutRedirectUri)`.
 
 ### 5.1 Runtime directory boundary
 
 `GET /users?include_disabled=true&page=<n>&limit=20` returns only the
-Runtime's JIT-provisioned directory, not all Logto accounts. It carries no
+Runtime's JIT-provisioned directory, not all Logto accounts. The Runtime users
+panel is read-only and displays identity, first-seen time, and Runtime status; it carries no
 trustworthy Logto role data, so the admin page has no role column or role
-editor. `PATCH /users/{user_id}` sends only `disabled`; disabling denies the
-next Runtime request even with a valid token, but does not suspend the Logto
-account or revoke tokens. Account creation, roles, and assignments stay in
-the linked Logto Console. Runtime remains the authorization boundary even
-though the client uses token claims to select its presentation.
+editor. Agno's native `PATCH /users/{user_id}` revocation API remains available
+at Runtime but is not exposed by this client. Account creation, roles,
+assignments, and account disabling stay in the linked Logto Console. Runtime
+remains the authorization boundary even though the client uses token claims to
+select its presentation.
 
 ## 6. Cross-Cutting Concerns
 
@@ -409,7 +423,7 @@ branches anywhere in the code.
    a later page load with the same `thread_id` continues the conversation
    with server-side history.
 
-## 8. Source Layout (v0.4.2)
+## 8. Source Layout (v0.4.3)
 
 ```text
 src/
@@ -419,6 +433,7 @@ src/
 ├── ag-ui.ts               # HttpAgent wiring; per-request Bearer token via custom fetch
 ├── auth.ts                # Logto config, safe JWT claims decoding, token getter / re-auth plumbing
 ├── admin-api.ts           # typed /info and UserDirectory REST contracts
+├── extension-state-api.ts # typed global Extension catalog and activation contracts
 ├── sessions-api.ts        # typed /sessions list, rename, and delete contracts
 ├── scheduled-tasks-api.ts # typed native schedule CRUD/state/trigger and run-history contracts
 ├── thread.ts              # thread_id localStorage helpers
@@ -450,19 +465,21 @@ src/
 │       │   ├── receipt-card.tsx   # record_grid_trade
 │       │   └── trades-card.tsx    # list_grid_trades
 │       └── locales/
-│           └── en.json    # extension `etf-grid` namespace (English)
+│           └── en.json    # extension `etf_grid` namespace (English)
 ├── components/
+│   ├── admin-extensions-card.tsx # global Extension enable/disable management
 │   ├── app-shell.tsx      # role-specific sidebar content + shared user area (claims, sign out)
 │   ├── auth-gate.tsx      # loading / login / callback + role state and token bridge
 │   └── ui/                # vendored shadcn/ui components
 ├── hooks/
+│   ├── use-extension-catalog.ts # in-memory catalog loading, failure, and abort handling
 │   └── use-mobile.ts      # vendored shadcn hook (sidebar)
 ├── lib/
 │   ├── runtime-api.ts     # shared Runtime base URL, Bearer requests, and JSON errors
 │   ├── tool-result.ts     # Runtime tool envelope: {ok,data}/{ok,error} parser
 │   └── utils.ts           # cn() class-merge helper
 ├── pages/
-│   ├── admin-page.tsx     # admin view state + system overview + directory enable/disable
+│   ├── admin-page.tsx     # admin view state + system, Extension management, and Runtime users
 │   ├── chat-page.tsx      # chat view: chat + tool renderers + label mapping
 │   ├── schedule-form-dialog.tsx # shared create/edit form, validation, and native error mapping
 │   └── scheduled-tasks-page.tsx # shared schedule management, details, and run history
@@ -521,7 +538,8 @@ a runtime dependency boundary.
 ## 12. References
 
 - [`AGENTS.md`](../AGENTS.md) — project conventions, tech stack, decisions
-- [`docs/plan/v0.4.2-scheduled-task-management.md`](plan/v0.4.2-scheduled-task-management.md) — current milestone plan
+- [`docs/plan/v0.4.3-extension-enablement.md`](plan/v0.4.3-extension-enablement.md) — current milestone plan
+- [`docs/plan/v0.4.2-scheduled-task-management.md`](plan/v0.4.2-scheduled-task-management.md) — scheduled task management plan
 - [`docs/plan/v0.4.1-scheduled-tasks.md`](plan/v0.4.1-scheduled-tasks.md) — read-only scheduled tasks plan
 - [`docs/plan/v0.4.0-conversation-history.md`](plan/v0.4.0-conversation-history.md) — conversation history plan
 - [`docs/plan/v0.3.1-admin-console.md`](plan/v0.3.1-admin-console.md) — admin console milestone plan

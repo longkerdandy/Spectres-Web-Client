@@ -62,7 +62,7 @@ export interface ExtensionContributions {
 }
 
 export interface ExtensionDefinition {
-  /** Matches the Runtime extension name (`etf-grid` ↔ `etf_grid`). */
+  /** Exact Runtime Extension id, also used as the frontend i18n namespace. */
   id: string;
   contributes: ExtensionContributions;
 }

@@ -14,9 +14,10 @@ export interface ExtensionNavEntry extends ExtensionNavItem {
  * Extension registry.
  *
  * Discovery is build-time: every `src/extensions/<id>/index.ts` is eagerly
- * bundled and its default export is taken as the extension manifest. Presence
- * in the tree is the only opt-in — there is no enable/disable gating, and
- * a broken extension fails typecheck/build rather than degrading silently.
+ * bundled and its default export is taken as the extension manifest. Activation
+ * filters only the presentation selectors; disabled code remains bundled.
+ * Broken manifests fail typecheck/build or registry initialization rather than
+ * degrading silently.
  *
  * This glob is the platform's only scan of the extensions tree; everything
  * else a extension contributes (nav items, views, locale bundles) arrives
@@ -32,9 +33,26 @@ export const extensions: ExtensionDefinition[] = Object.values(modules).map(
   (module) => module.default,
 );
 
-/** All nav items contributed to the sidebar's Extensions group, in scan order. */
-export function navItems(): ExtensionNavEntry[] {
-  return extensions.flatMap((extension) =>
+const extensionIds = new Set<string>();
+for (const extension of extensions) {
+  if (!extension.id.trim()) {
+    throw new Error("Extension id cannot be empty");
+  }
+  if (extensionIds.has(extension.id)) {
+    throw new Error(`Duplicate Extension id: ${extension.id}`);
+  }
+  extensionIds.add(extension.id);
+}
+
+function enabledExtensions(enabledIds: ReadonlySet<string>) {
+  return extensions.filter((extension) => enabledIds.has(extension.id));
+}
+
+/** Enabled nav items contributed to the sidebar, in scan order. */
+export function navItems(
+  enabledIds: ReadonlySet<string>,
+): ExtensionNavEntry[] {
+  return enabledExtensions(enabledIds).flatMap((extension) =>
     (extension.contributes.navItems ?? []).map((item) => ({
       ...item,
       namespace: extension.id,
@@ -42,19 +60,23 @@ export function navItems(): ExtensionNavEntry[] {
   );
 }
 
-/** The view contributed for `id`, if any extension provides one. */
-export function viewFor(id: string): ExtensionView | undefined {
-  for (const extension of extensions) {
+/** The enabled view contributed for `id`, if any extension provides one. */
+export function viewFor(
+  id: string,
+  enabledIds: ReadonlySet<string>,
+): ExtensionView | undefined {
+  for (const extension of enabledExtensions(enabledIds)) {
     const view = extension.contributes.views?.find((view) => view.id === id);
     if (view) return view;
   }
   return undefined;
 }
 
-/**
- * All tool-card registrar components contributed by extensions, in scan
- * order. The chat page mounts them inside the CopilotKit provider.
- */
-export function toolCardComponents(): ComponentType[] {
-  return extensions.flatMap((extension) => extension.contributes.toolCards ?? []);
+/** Enabled tool-card registrar components, in scan order. */
+export function toolCardComponents(
+  enabledIds: ReadonlySet<string>,
+): ComponentType[] {
+  return enabledExtensions(enabledIds).flatMap(
+    (extension) => extension.contributes.toolCards ?? [],
+  );
 }

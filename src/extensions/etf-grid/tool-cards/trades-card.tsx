@@ -14,7 +14,7 @@ import { formatInt, formatMoney, formatPrice, formatShortDate } from "../format"
 import { ToolCardFrame, type ToolCardProps } from "./frame";
 
 function TradesBody({ trades }: { trades: Trade[] }) {
-  const { t } = useTranslation("etf-grid");
+  const { t } = useTranslation("etf_grid");
   if (trades.length === 0) {
     return (
       <div className="text-xs text-muted-foreground">{t("ledger.empty")}</div>
@@ -70,7 +70,7 @@ function TradesBody({ trades }: { trades: Trade[] }) {
  * pagination envelope like the REST endpoint.
  */
 export function TradesToolCard({ status, result }: ToolCardProps) {
-  const { t } = useTranslation("etf-grid");
+  const { t } = useTranslation("etf_grid");
   return (
     <ToolCardFrame
       icon={History}

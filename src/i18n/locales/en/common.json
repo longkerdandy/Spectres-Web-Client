@@ -5,6 +5,13 @@
     "extensions": "Extensions",
     "recent": "Recent"
   },
+  "extensions": {
+    "loading": "Loading extensions…",
+    "empty": "No enabled extensions.",
+    "loadError": "Could not load extensions. Reload the page to try again.",
+    "activeViewDisabled": "This extension was disabled by an administrator. Returned to chat.",
+    "disabledRequest": "This extension was disabled by an administrator. Reload the page before trying again."
+  },
   "session": {
     "untitled": "Untitled conversation",
     "actions": "Conversation actions",
@@ -29,9 +36,8 @@
     "signOut": "Sign out"
   },
   "admin": {
-    "console": "Administration",
     "title": "Admin console",
-    "description": "Runtime health and directory access management.",
+    "description": "Runtime health, extensions, and user overview.",
     "openLogto": "Open Logto Console",
     "retry": "Retry",
     "errors": {
@@ -50,27 +56,46 @@
       "enabled": "Enabled",
       "disabled": "Disabled"
     },
-    "directory": {
-      "title": "Runtime directory users",
-      "description": "Users appear here after their first valid Runtime request. This is not a complete list of Logto accounts; manage accounts, roles, and assignments in Logto Console.",
-      "disableBoundary": "Disabling blocks Runtime access immediately. It does not suspend the Logto account or revoke its tokens.",
-      "empty": "No Runtime directory users have been provisioned yet.",
-      "user": "User",
-      "email": "Email",
-      "status": "Status",
-      "action": "Action",
+    "extensions": {
+      "title": "Built-in extensions",
+      "description": "Global Runtime activation for built-in extensions. Changes apply to every user.",
+      "disableBoundary": "Disabling blocks new Runtime business operations. It does not delete data, change schedules, or stop work already running.",
+      "empty": "No Runtime extensions are currently discovered.",
+      "enabled": "Enabled",
       "disabled": "Disabled",
-      "currentUser": "Current user — self-disable unavailable",
       "enable": "Enable",
       "disable": "Disable",
       "saving": "Saving…",
+      "showDescription": "Show {{name}} description",
+      "columns": {
+        "id": "ID",
+        "name": "Name",
+        "status": "Status",
+        "updated": "Updated",
+        "action": "Action"
+      },
+      "confirmTitle": "Disable extension globally?",
+      "confirmDescription": "Disable {{extension}} for every user?",
+      "cancel": "Cancel",
+      "confirmDisable": "Disable extension",
+      "errors": {
+        "forbidden": "Administrator access is required to change extension states.",
+        "notFound": "This extension is no longer available. Reload the page to load the current catalog.",
+        "validation": "The Runtime rejected this state change as invalid."
+      }
+    },
+    "directory": {
+      "title": "Runtime users",
+      "description": "Users appear here after their first valid Runtime request. This is not a complete list of Logto accounts; manage accounts, roles, and assignments in Logto Console.",
+      "empty": "No Runtime users have been provisioned yet.",
+      "user": "User",
+      "email": "Email",
+      "status": "Status",
+      "firstSeen": "First seen",
+      "disabled": "Disabled",
       "page": "Page {{page}} of {{total}} · {{count}} users",
       "previous": "Previous",
-      "next": "Next",
-      "confirmTitle": "Disable Runtime access?",
-      "confirmDescription": "Disable Runtime access for {{user}}? Their next Runtime request will be denied.",
-      "cancel": "Cancel",
-      "confirmDisable": "Disable access"
+      "next": "Next"
     }
   },
   "scheduledTasks": {

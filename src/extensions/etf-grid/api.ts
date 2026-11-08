@@ -26,17 +26,31 @@ const API_BASE = "/api/v1/extensions/etf-grid";
 export class ApiError extends Error {
   readonly status: number;
   readonly validation?: ValidationErrorItem[];
+  readonly code?: string;
 
-  constructor(status: number, message: string, validation?: ValidationErrorItem[]) {
+  constructor(
+    status: number,
+    message: string,
+    validation?: ValidationErrorItem[],
+    code?: string,
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.validation = validation;
+    this.code = code;
   }
 }
 
 /** Display string for an unknown thrown value (Error message or coercion). */
-export function errorMessage(error: unknown): string {
+export function errorMessage(error: unknown, disabledMessage: string): string {
+  if (
+    error instanceof ApiError &&
+    error.status === 403 &&
+    error.code === "extension_disabled"
+  ) {
+    return disabledMessage;
+  }
   return error instanceof Error ? error.message : String(error);
 }
 
@@ -46,12 +60,19 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   } catch (error) {
     if (!(error instanceof RuntimeApiError)) throw error;
     const body = error.body;
-    const validation =
-      body && typeof body === "object" && "detail" in body &&
-      Array.isArray((body as { detail: unknown }).detail)
-        ? ((body as { detail: ValidationErrorItem[] }).detail)
+    const detail =
+      body && typeof body === "object" && "detail" in body
+        ? (body as { detail: unknown }).detail
         : undefined;
-    throw new ApiError(error.status, error.message, validation);
+    const validation = Array.isArray(detail)
+      ? (detail as ValidationErrorItem[])
+      : undefined;
+    const code =
+      detail && typeof detail === "object" && !Array.isArray(detail) &&
+      "code" in detail && typeof detail.code === "string"
+        ? detail.code
+        : undefined;
+    throw new ApiError(error.status, error.message, validation, code);
   }
 }
 

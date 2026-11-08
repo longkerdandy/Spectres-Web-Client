@@ -74,27 +74,21 @@ function AuthBridge({ onToken }: { onToken: (token: string) => void }) {
   return null;
 }
 
-type RoleState =
-  | { role: "loading"; currentUserId: null }
-  | { role: "user" | "admin"; currentUserId: string | null };
+type RoleState = { role: "loading" | "user" | "admin" };
 
 function AuthenticatedSurface() {
-  const [roleState, setRoleState] = useState<RoleState>({
-    role: "loading",
-    currentUserId: null,
-  });
+  const [roleState, setRoleState] = useState<RoleState>({ role: "loading" });
   const handleToken = useCallback((token: string) => {
     const claims = decodeAccessToken(token);
     setRoleState({
       role:
         claims.sub && claims.scopes.includes("agent_os:admin") ? "admin" : "user",
-      currentUserId: claims.sub,
     });
   }, []);
 
   let surface: ReactNode = <LoadingScreen />;
   if (roleState.role === "admin") {
-    surface = <AdminPage currentUserId={roleState.currentUserId} />;
+    surface = <AdminPage />;
   } else if (roleState.role === "user") {
     surface = <App />;
   }

@@ -58,7 +58,7 @@ export function RecordTradeDialog({
   onOpenChange,
   onRecorded,
 }: RecordTradeDialogProps) {
-  const { t } = useTranslation("etf-grid");
+  const { t } = useTranslation("etf_grid");
   const [symbol, setSymbol] = useState(() => symbols[0]?.symbol ?? "");
   const [tradeDate, setTradeDate] = useState(today);
   const [side, setSide] = useState<Side>("buy");
@@ -105,7 +105,7 @@ export function RecordTradeDialog({
       if (error instanceof ApiError && error.validation) {
         setErrors(error.validation);
       } else {
-        setFormError(errorMessage(error));
+        setFormError(errorMessage(error, t("common:extensions.disabledRequest")));
       }
       setConfirming(false);
     } finally {

@@ -30,7 +30,7 @@ export function Field({
 }
 
 function ErrorBody({ error }: { error: ToolError }) {
-  const { t } = useTranslation("etf-grid");
+  const { t } = useTranslation("etf_grid");
   return (
     <div className="space-y-1 text-xs">
       <div className="text-destructive">
@@ -53,7 +53,7 @@ interface ToolCardFrameProps<T> {
 }
 
 /**
- * Shared chrome for the etf-grid chat tool cards: title row plus the
+ * Shared chrome for the etf_grid chat tool cards: title row plus the
  * streaming/result state machine — in-flight indicator while the call
  * runs, Runtime envelope (`{ok, data}` / `{ok, error}`) parsing at
  * `complete`, structured error body on failure.
@@ -65,7 +65,7 @@ export function ToolCardFrame<T>({
   result,
   renderData,
 }: ToolCardFrameProps<T>) {
-  const { t } = useTranslation("etf-grid");
+  const { t } = useTranslation("etf_grid");
 
   let body: ReactNode;
   if (status !== "complete") {

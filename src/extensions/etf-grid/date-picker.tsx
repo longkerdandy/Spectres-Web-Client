@@ -43,7 +43,7 @@ export function DatePicker({
   placeholder,
   className,
 }: DatePickerProps) {
-  const { t } = useTranslation("etf-grid");
+  const { t } = useTranslation("etf_grid");
   const [open, setOpen] = useState(false);
   const selected = fromIso(value);
 

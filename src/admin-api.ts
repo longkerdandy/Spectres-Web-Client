@@ -14,6 +14,7 @@ export interface DirectoryUser {
   email: string | null;
   status: string;
   disabled: boolean;
+  created_at?: number | null;
 }
 
 export interface DirectoryPage {
@@ -40,16 +41,4 @@ export function getDirectoryUsers(
     limit: "20",
   });
   return runtimeRequest<DirectoryPage>(`/users?${params.toString()}`, { signal });
-}
-
-export function setDirectoryUserDisabled(
-  userId: string,
-  disabled: boolean,
-  signal?: AbortSignal,
-): Promise<DirectoryUser> {
-  return runtimeRequest<DirectoryUser>(`/users/${encodeURIComponent(userId)}`, {
-    method: "PATCH",
-    body: JSON.stringify({ disabled }),
-    signal,
-  });
 }
