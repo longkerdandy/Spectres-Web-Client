@@ -2,7 +2,7 @@
 
 > This document is for coding agents working on the project. It defines the project background, the position of this subproject within the Spectres system, its scope, and its development conventions.
 >
-> Last updated: 2026-11-02
+> Last updated: 2026-11-10
 
 ---
 
@@ -17,6 +17,8 @@ The system is split into three layers:
 - **Edge** (future): home-LAN device gateway.
 
 **Spectres-Web-Client** is the first Client-layer project: a web application through which the user chats with the Runtime's Master Agent. For the full product vision (Master/Slave agents, long-term user profiles, multi-tenant future), read the Runtime project's [`AGENTS.md`](../Spectres-Runtime/AGENTS.md) and [`docs/architecture.md`](../Spectres-Runtime/docs/architecture.md) first.
+
+Mi Health is a planned built-in Runtime and Web Client Extension under Runtime ADR 0013. It will use the existing Runtime token and build-time Extension discovery, not an independent Edge UI, dedicated API resource, or Module Federation remote. It is not implemented yet.
 
 ---
 

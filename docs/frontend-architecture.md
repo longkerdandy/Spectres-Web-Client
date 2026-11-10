@@ -5,7 +5,7 @@
 > Runtime project (`../Spectres-Runtime/docs/architecture.md` and
 > `docs/adr/`); this document covers only the frontend.
 >
-> Last updated: 2026-11-07 · Covers: v0.4.3 (Built-in Extension Enablement)
+> Last updated: 2026-11-10 · Covers: v0.4.3 (Built-in Extension Enablement)
 
 ---
 
@@ -281,6 +281,12 @@ preview (`money.ts` — no float math on money), display formatting
 shared `ToolCardFrame` that handles streaming states and the result
 envelope; zod parameter schemas in `tool-schemas.ts`, tool payload types
 in `tool-types.ts`), and its `locales/` bundles.
+
+Mi Health is a planned built-in Extension under `src/extensions/mi-health/`
+with shared id `mi_health`. It will use the existing Runtime API token and
+build-time registry, with no dedicated Mi Health permission, role, API resource,
+or Module Federation remote. No Mi Health frontend contribution is implemented
+yet.
 
 ## 4. Internationalization (i18n)
 
