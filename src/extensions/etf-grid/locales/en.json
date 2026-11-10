@@ -124,8 +124,11 @@
     "status": {
       "title": "Grid status"
     },
-    "refresh": {
-      "title": "Data refresh"
+    "sync": {
+      "title": "Market data sync"
+    },
+    "compute": {
+      "title": "Signal recompute"
     },
     "receipt": {
       "title": "Trade recorded",

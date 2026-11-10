@@ -34,14 +34,49 @@ export const extensions: ExtensionDefinition[] = Object.values(modules).map(
 );
 
 const extensionIds = new Set<string>();
+const navIds = new Set<string>();
+const viewIds = new Set<string>();
+const coreViewIds = new Set(["chat", "scheduled-tasks"]);
+const snakeCaseId = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
+
 for (const extension of extensions) {
-  if (!extension.id.trim()) {
-    throw new Error("Extension id cannot be empty");
+  if (!snakeCaseId.test(extension.id)) {
+    throw new Error(`Extension id must be snake_case: ${extension.id}`);
   }
   if (extensionIds.has(extension.id)) {
     throw new Error(`Duplicate Extension id: ${extension.id}`);
   }
   extensionIds.add(extension.id);
+
+  const extensionViewIds = new Set<string>();
+  for (const view of extension.contributes.views ?? []) {
+    if (!view.id.trim()) {
+      throw new Error(`Extension view id cannot be empty: ${extension.id}`);
+    }
+    if (coreViewIds.has(view.id)) {
+      throw new Error(`Extension view id is reserved: ${view.id}`);
+    }
+    if (viewIds.has(view.id)) {
+      throw new Error(`Duplicate Extension view id: ${view.id}`);
+    }
+    extensionViewIds.add(view.id);
+    viewIds.add(view.id);
+  }
+
+  for (const item of extension.contributes.navItems ?? []) {
+    if (!item.id.trim()) {
+      throw new Error(`Extension navigation id cannot be empty: ${extension.id}`);
+    }
+    if (navIds.has(item.id)) {
+      throw new Error(`Duplicate Extension navigation id: ${item.id}`);
+    }
+    if (!extensionViewIds.has(item.id)) {
+      throw new Error(
+        `Extension navigation item has no matching view: ${extension.id}/${item.id}`,
+      );
+    }
+    navIds.add(item.id);
+  }
 }
 
 function enabledExtensions(enabledIds: ReadonlySet<string>) {

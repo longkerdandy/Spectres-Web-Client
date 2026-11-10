@@ -8,7 +8,9 @@ import { z } from "zod";
 
 export const getGridStatusParams = z.object({});
 
-export const refreshGridDataParams = z.object({});
+export const syncGridDataParams = z.object({});
+
+export const computeGridSignalsParams = z.object({});
 
 export const recordGridTradeParams = z.object({
   symbol: z.string(),

@@ -1,19 +1,22 @@
 import { useEffect } from "react";
 import { useCopilotKit, useRenderTool } from "@copilotkit/react-core/v2";
 import {
+  computeGridSignalsParams,
   getGridStatusParams,
   listGridTradesParams,
   recordGridTradeParams,
-  refreshGridDataParams,
+  syncGridDataParams,
 } from "../tool-schemas";
+import { ComputeToolCard } from "./compute-card";
 import { ReceiptToolCard } from "./receipt-card";
-import { RefreshToolCard } from "./refresh-card";
 import { StatusToolCard } from "./status-card";
+import { SyncToolCard } from "./sync-card";
 import { TradesToolCard } from "./trades-card";
 
 const TOOL_NAMES = {
   status: "get_grid_status",
-  refresh: "refresh_grid_data",
+  sync: "sync_grid_data",
+  compute: "compute_grid_signals",
   record: "record_grid_trade",
   trades: "list_grid_trades",
 } as const;
@@ -29,10 +32,17 @@ export function EtfGridToolCards() {
     ),
   });
   useRenderTool({
-    name: TOOL_NAMES.refresh,
-    parameters: refreshGridDataParams,
+    name: TOOL_NAMES.sync,
+    parameters: syncGridDataParams,
     render: ({ status, result }) => (
-      <RefreshToolCard status={status} result={result} />
+      <SyncToolCard status={status} result={result} />
+    ),
+  });
+  useRenderTool({
+    name: TOOL_NAMES.compute,
+    parameters: computeGridSignalsParams,
+    render: ({ status, result }) => (
+      <ComputeToolCard status={status} result={result} />
     ),
   });
   useRenderTool({

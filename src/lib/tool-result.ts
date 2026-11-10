@@ -1,7 +1,7 @@
 /**
- * Runtime tool result envelope (`runtime-extensions.md` §6.5): every tool
- * returns `{"ok": true, "data": ...}` or `{"ok": false, "error": {...}}`
- * and never raises across the tool boundary. The AG-UI stream delivers the
+ * Runtime Extension tool result envelope: successful calls return
+ * `{"ok": true, "data": ...}` and handled failures return
+ * `{"ok": false, "error": {...}}`. The AG-UI stream delivers the
  * envelope as a JSON string in the tool call's `result`.
  */
 

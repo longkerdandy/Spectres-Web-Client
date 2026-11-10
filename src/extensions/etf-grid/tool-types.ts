@@ -8,5 +8,8 @@
 
 import type { ComputeSignalsResult, SyncResult } from "./types";
 
-/** `refresh_grid_data` payload: sync results merged with signal recompute. */
-export type RefreshGridData = SyncResult & ComputeSignalsResult;
+/** `sync_grid_data` payload: shared market-data synchronization only. */
+export type SyncGridData = SyncResult;
+
+/** `compute_grid_signals` payload: current-owner signal recomputation only. */
+export type ComputeGridSignalsData = ComputeSignalsResult;

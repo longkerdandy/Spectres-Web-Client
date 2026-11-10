@@ -2,8 +2,8 @@
 
 > The living description of this project's design. Updated in place as the
 > app evolves. Product vision and cross-layer decisions are owned by the
-> Runtime project (`../Spectres-Runtime/docs/architecture.md` and
-> `docs/adr/`); this document covers only the frontend.
+> Runtime project (`../Spectres-Runtime/docs/architecture/system-architecture.md`
+> and `docs/adr/`); this document covers only the frontend.
 >
 > Last updated: 2026-11-10 · Covers: v0.4.3 (Built-in Extension Enablement)
 
@@ -247,22 +247,23 @@ hand-registers a Runtime-extension entry again.
   Presentation filtering never replaces Runtime execution guards.
 - **Tool cards** (since v0.2.1): a `toolCards` entry is a registrar
   component that calls CopilotKit's `useRenderTool` once per Runtime tool
-  (matched by the stable tool names of `runtime-extensions.md` §6.3) and
-  renders nothing. `ChatPage` mounts only enabled registrars inside the
-  `CopilotKit` provider. Because the pinned hook has no unmount cleanup, each
-  registrar removes its known named renderers through CopilotKit's existing
-  removal API when disabled. The existing wildcard generic card remains the
-  fallback without remounting Chat or reconstructing tool-message history.
-  Renderers consume the standard AG-UI `TOOL_CALL_*` stream; each tool's
-  `result` string carries the Runtime's §6.5 envelope (`{ok, data}` /
-  `{ok, error}`), parsed by the shared platform helper
+  (matched by stable tool names) and renders nothing. `ChatPage` mounts only
+  enabled registrars inside the `CopilotKit` provider. Because the pinned hook
+  has no unmount cleanup, each registrar removes its known named renderers
+  through CopilotKit's existing removal API when disabled. The existing wildcard
+  generic card remains the fallback without remounting Chat or reconstructing
+  tool-message history. Renderers consume the standard AG-UI `TOOL_CALL_*`
+  stream; each tool's `result` string carries the Runtime envelope
+  (`{ok, data}` / `{ok, error}`), parsed by the shared platform helper
   `src/lib/tool-result.ts`. Tool payloads are bare objects/arrays — the REST
   pagination envelope does not apply — so extensions keep tool-response types
   separate from their REST types.
 - **Adding a extension**: create `src/extensions/<id>/index.ts` (default-export
   `defineExtension({...})`) plus its view component — zero edits outside the
   new directory. The sidebar entry and main-area routing appear on the
-  next build.
+  next build. Registry initialization rejects non-snake_case or duplicate
+  Extension ids, duplicate navigation/view ids, navigation without a matching
+  view, and collisions with the core `chat` or `scheduled-tasks` view ids.
 - **Deliberately absent**: runtime loading / Module Federation (single
   user, single repo — extensions ship with the app), lazy loading (eager
   glob; revisit when bundle size forces it), `ExtensionContext` injection,
@@ -271,7 +272,7 @@ hand-registers a Runtime-extension entry again.
 The first extension, `etf_grid`, is the proving ground: its page talks to the
 Runtime extension's REST API (grid status, sync/recompute actions, trade
 ledger, manual trade recording), and its tool cards render the extension's
-four AG-UI tools inside the chat stream. Everything lives inside
+five AG-UI tools inside the chat stream. Everything lives inside
 `src/extensions/etf-grid/`: a typed API client (`api.ts`, built on the shared
 Runtime request layer and retaining extension-specific 422 mapping; contract
 types in `types.ts`), the
@@ -464,10 +465,11 @@ src/
 │       ├── ledger.tsx         # trade ledger: filters + pagination
 │       ├── record-trade-dialog.tsx  # record trade: preview + confirm + 422s
 │       ├── tool-cards/        # chat tool cards (one per Runtime tool)
-│       │   ├── index.tsx      # registrar: useRenderTool × 4 (stable tool names)
+│       │   ├── index.tsx      # registrar: useRenderTool × 5 (stable tool names)
 │       │   ├── frame.tsx      # ToolCardFrame: streaming states + envelope parsing
 │       │   ├── status-card.tsx    # get_grid_status
-│       │   ├── refresh-card.tsx   # refresh_grid_data
+│       │   ├── sync-card.tsx      # sync_grid_data
+│       │   ├── compute-card.tsx   # compute_grid_signals
 │       │   ├── receipt-card.tsx   # record_grid_trade
 │       │   └── trades-card.tsx    # list_grid_trades
 │       └── locales/
@@ -557,7 +559,7 @@ a runtime dependency boundary.
 - [`docs/plan/v0.1.2-plugin-framework.md`](plan/v0.1.2-plugin-framework.md) — extension framework milestone plan
 - [`docs/plan/v0.1.1-app-shell.md`](plan/v0.1.1-app-shell.md) — app shell milestone plan
 - [`docs/plan/v0.1.0-mvp-chat-client.md`](plan/v0.1.0-mvp-chat-client.md) — MVP milestone plan
-- Runtime architecture: `../../Spectres-Runtime/docs/architecture.md`
+- Runtime architecture: `../../Spectres-Runtime/docs/architecture/system-architecture.md`
 - Runtime ADR 0004 (AG-UI visibility), ADR 0005 (deployment topology), ADR 0009 (Logto IdP / JWT auth): `../../Spectres-Runtime/docs/adr/`
 - Logto React SDK: https://docs.logto.io/quick-starts/framework/react/
 - CopilotKit — connect AG-UI agents: https://docs.copilotkit.ai/backend/ag-ui
