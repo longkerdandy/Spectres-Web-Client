@@ -141,7 +141,6 @@ export function AppShell({
     switch (action.type) {
       case "reset-thread":
         onResetThread?.();
-        onSelectView?.("chat");
         break;
       case "select-view":
         onSelectView?.(action.view);

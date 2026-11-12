@@ -5,7 +5,7 @@
 > Runtime project (`../Spectres-Runtime/docs/architecture/system-architecture.md`
 > and `docs/adr/`); this document covers only the frontend.
 >
-> Last updated: 2026-11-10 · Covers: v0.4.3 (Built-in Extension Enablement)
+> Last updated: 2026-11-11 · Covers: v0.5.2 (Application Routing)
 
 ---
 
@@ -33,8 +33,11 @@ upward. See the diagram above for nesting.
 ### 2.1 HTTP Server
 
 Serves the static build (`index.html` + bundled assets). Dev: Vite dev
-server. Prod: any static file server over `dist/`. This is the *only*
-server-side concern of the project — there is no application backend.
+server. Prod: any static file server over `dist/` configured to serve
+`index.html` for every application route (`/`, `/chat`, `/chat/{id}`,
+`/scheduled-tasks`, `/extensions/{view_id}`, `/admin`,
+`/admin/scheduled-tasks`, and `/callback`). This is the *only* server-side
+concern of the project — there is no application backend.
 
 **Node.js is a build-time-only toolchain**: it runs the bundler (Vite) and
 the dev server, and nothing else. The production artifact is plain static
@@ -42,8 +45,8 @@ files — no Node process, no runtime server dependency.
 
 ### 2.2 Browser runtime
 
-Loads `index.html`, executes the bundle. Provides DOM, `fetch`/SSE, and
-`localStorage` — the only platform APIs the app relies on.
+Loads `index.html`, executes the bundle. Provides DOM, `fetch`/SSE, History API,
+and `localStorage` for the i18n language preference.
 
 ### 2.3 React 19
 
@@ -185,10 +188,16 @@ The thinnest layer — everything above is library code:
   for native `/workflows` discovery and `/schedules` CRUD, enable/disable, manual
   trigger, and run history. Schedule list calls use Agno's `{data, meta}`
   envelope; no request carries an ownership override.
-- **View state**: no router; the ordinary active view (`ViewId`) is local React
-  state in `app.tsx`, and the admin view is local state in `AdminPage`. The
-  chat page stays mounted (hidden) while any ordinary non-chat view is shown,
-  so the conversation survives view switches.
+- **View and route state**: React Router v7 Declarative Mode owns all page
+  matching, params, navigation, and browser history. `/` redirects by role;
+  `/chat` is an unsent new chat and `/chat/{session_id}` selects one persisted
+  conversation. `/scheduled-tasks` and `/extensions/{view_id}` select ordinary
+  non-chat pages, while `/admin` and `/admin/scheduled-tasks` select management
+  pages. Role-incompatible and unknown paths render safe localized recovery
+  without mounting the incompatible surface. `BrowserRouter` disables route
+  transitions so an active stream cannot leave the old page visible after the URL
+  changes. The chat page stays mounted (hidden) while any ordinary non-chat view
+  is shown, so the conversation survives view switches.
 - **ScheduledTasksPage** (`src/pages/scheduled-tasks-page.tsx`): one shared
   management page in `user | admin` mode. It provides enabled filtering,
   schedule/run pagination, manual refresh, a schedule-detail Sheet, and
@@ -206,16 +215,17 @@ The thinnest layer — everything above is library code:
   no request assigns `user_id`, and no UI promises sync/recompute ordering.
 - **ChatPage**: composes the prebuilt chat component, enables the generic
   tool renderer, mounts the extension-contributed tool-card registrars (§3),
-  and maps the SDK's chat labels from `common` namespace keys.
-- **`thread.ts`**: `thread_id` helpers — read from `localStorage` on load
-  (conversation resumes from the Runtime's PostgreSQL session store),
-  generate and persist a fresh id on New chat, and persist the id when the
-  user switches sessions. The only durable client-side state besides the i18n
-  language preference (§4). The `CopilotKit` provider keeps its
-  `key={threadId}` remount mechanism from v0.1.0, so switching sessions replays
-  history through AG-UI. New chats do not appear in the sidebar until their
-  first run is persisted; `ChatPage` subscribes to the agent's
-  `onRunFinalized` event and triggers a session-list refresh at that point.
+  and maps the SDK's chat labels from `common` namespace keys. It restores
+  history only for URL-selected persisted sessions, aborts obsolete reads, and
+  presents distinct unavailable and retryable failure states.
+- **`chat-route.ts` and `chat-thread.ts`**: canonical path constants/builders and
+  ephemeral new-thread id helpers. `/chat` performs no session-detail request and
+  persists no active id. The first run promotes the draft to
+  `/chat/{thread_id}` with router replace navigation without interrupting
+  streaming; direct loads and session selection restore the URL-identified
+  Runtime session. New chats appear in the sidebar only after Runtime persistence
+  and an `onRunFinalized` session-list refresh. The i18n language preference is
+  the only application-owned durable browser preference.
 
 ## 3. Extension Framework
 
@@ -283,11 +293,17 @@ shared `ToolCardFrame` that handles streaming states and the result
 envelope; zod parameter schemas in `tool-schemas.ts`, tool payload types
 in `tool-types.ts`), and its `locales/` bundles.
 
-Mi Health is a planned built-in Extension under `src/extensions/mi-health/`
-with shared id `mi_health`. It will use the existing Runtime API token and
-build-time registry, with no dedicated Mi Health permission, role, API resource,
-or Module Federation remote. No Mi Health frontend contribution is implemented
-yet.
+Mi Health is a built-in Extension under `src/extensions/mi-health/` with shared
+id and locale namespace `mi_health`. Its ordinary-user page consumes the seven
+Runtime account-binding/session REST operations through the existing token and
+request layer. QR presentation is rendered locally with `qrcode.react`; the
+waiting view also provides an explicit new-tab action for Xiaomi's official
+approval page. QR and binding state remain in memory, and the sensitive login
+URL is neither logged nor persisted. One bounded poll follows each new challenge,
+with explicit retry/cancellation and stale-response protection. Verification,
+renewal, and confirmed unbinding render authoritative Runtime responses. The
+Extension contributes no Agent tools, tool cards, Workflows, or Schedules and
+does not expose health metrics, Profile details, or synchronization controls.
 
 ## 4. Internationalization (i18n)
 
@@ -404,8 +420,8 @@ select its presentation.
 | Theming | shadcn Neutral semantic tokens in `src/index.css` (`:root` + `.dark`); `.dark` on `<html>` | Shell and `[data-copilotkit]` chat surface |
 | UI components | shadcn/ui vendored in `src/components/ui/`, Radix primitives, lucide-react icons | App shell (not the chat surface) |
 | Internationalization | react-i18next; `common` + per-extension namespaces, all bundles registered synchronously at init | All UI copy |
-| Navigation | Role-selected top-level surface at the auth gate; assistant/admin views remain local state (no router) | Auth gate, app shell |
-| Thread management | Active `thread_id` in `localStorage` via `thread.ts`; session list from Runtime `/sessions` | App code → agent connection + Runtime session API |
+| Navigation | Role-selected top-level surfaces; React Router Declarative Mode routes for every assistant/admin page | BrowserRouter, auth gate, app shell, `chat-route.ts` |
+| Thread management | Active `thread_id` derived from `/chat/{session_id}`; ephemeral id on `/chat`; session list from Runtime `/sessions` | App code → agent connection + Runtime session API |
 | Runtime REST APIs | Shared authenticated `runtimeRequest`; extension/admin/schedule modules retain typed contracts | Admin, extension, and scheduled-task pages → Runtime |
 | Chat tool cards | Extension-contributed `useRenderTool` registrars (zod parameter schemas); shared `{ok,data}`/`{ok,error}` envelope parser in `src/lib/tool-result.ts` | Chat stream → Runtime tools |
 | Endpoint configuration | `VITE_AGENT_ENDPOINT` via `import.meta.env`, default `http://localhost:7777/agui` | HttpAgent wiring + Runtime API base derivation |
@@ -416,26 +432,34 @@ branches anywhere in the code.
 
 ## 7. Run Lifecycle (data flow)
 
-1. User sends a message in the chat component.
+1. On `/chat`, the user sends a message without any session-history request. On
+   an existing `/chat/{session_id}` route, ChatPage first restores that session's
+   server-side history with abort and stale-response protection.
 2. The provider builds a `RunAgentInput` (thread id, run id, messages,
    empty tools/context); `HttpAgent` POSTs it to
    `${VITE_AGENT_ENDPOINT}` (`POST /agui` on the Runtime).
-3. The Runtime runs the Team Leader Agent and streams AG-UI events back
+3. For a first run, `onRunInitialized` promotes `/chat` to
+   `/chat/{thread_id}` with React Router replace navigation while preserving the
+   active stream and suppressing a premature history request.
+4. The Runtime runs the Team Leader Agent and streams AG-UI events back
    over SSE. Cross-origin is allowed because the Runtime's CORS allowlist
    contains this app's origin.
-4. CopilotKit maps events to UI updates: text deltas append to the
+5. CopilotKit maps events to UI updates: text deltas append to the
    assistant message, tool-call events drive the renderer cards,
    run-finished completes the turn.
-5. The Runtime persists the run in PostgreSQL under the thread's session;
-   a later page load with the same `thread_id` continues the conversation
-   with server-side history.
+6. The Runtime persists the run in PostgreSQL under the thread's session;
+   `onRunFinalized` refreshes the Runtime-backed session list. A later page load
+   of the same `/chat/{session_id}` URL continues the conversation with
+   server-side history.
 
-## 8. Source Layout (v0.4.3)
+## 8. Source Layout (v0.5.2)
 
 ```text
 src/
-├── main.tsx               # entry; imports i18n (sync init) + styles, mounts LogtoProvider + AuthGate
-├── app.tsx                # ordinary-user view state, CopilotKit provider, AppShell wiring
+├── main.tsx               # entry; imports i18n/styles; mounts LogtoProvider + BrowserRouter + AuthGate
+├── app.tsx                # ordinary-user declarative routes, persistent Chat, and AppShell wiring
+├── chat-route.ts          # canonical application path constants and builders
+├── chat-thread.ts         # ephemeral new-thread ids and legacy thread-key cleanup
 ├── nav.ts                 # typed core sidebar registry (translation keys, not copy)
 ├── ag-ui.ts               # HttpAgent wiring; per-request Bearer token via custom fetch
 ├── auth.ts                # Logto config, safe JWT claims decoding, token getter / re-auth plumbing
@@ -443,7 +467,6 @@ src/
 ├── extension-state-api.ts # typed global Extension catalog and activation contracts
 ├── sessions-api.ts        # typed /sessions list, rename, and delete contracts
 ├── scheduled-tasks-api.ts # typed native schedule CRUD/state/trigger and run-history contracts
-├── thread.ts              # thread_id localStorage helpers
 ├── i18n/
 │   ├── index.ts           # i18next init: language resolution, resource assembly
 │   └── locales/
@@ -452,32 +475,43 @@ src/
 ├── extensions/
 │   ├── types.ts           # extension contract: defineExtension/defineLocales + extension points
 │   ├── index.ts           # build-time discovery (import.meta.glob) + aggregation
-│   └── etf-grid/          # first extension — grid page + chat tool cards
-│       ├── index.ts       # manifest (nav item + view + locales + toolCards)
-│       ├── api.ts         # typed fetch client; base URL from VITE_AGENT_ENDPOINT
-│       ├── types.ts       # mirror of the Runtime etf_grid REST contract
-│       ├── tool-types.ts  # tool `data` payload shapes (bare, no REST envelopes)
-│       ├── tool-schemas.ts# zod parameter schemas for useRenderTool
-│       ├── money.ts       # BigInt decimal helpers (record-trade preview)
-│       ├── format.ts      # money/percent/date display formatting
-│       ├── grid-page.tsx  # page composition: actions, notices, sections
-│       ├── status-table.tsx   # per-symbol grid status + signal orders
-│       ├── ledger.tsx         # trade ledger: filters + pagination
-│       ├── record-trade-dialog.tsx  # record trade: preview + confirm + 422s
-│       ├── tool-cards/        # chat tool cards (one per Runtime tool)
-│       │   ├── index.tsx      # registrar: useRenderTool × 5 (stable tool names)
-│       │   ├── frame.tsx      # ToolCardFrame: streaming states + envelope parsing
-│       │   ├── status-card.tsx    # get_grid_status
-│       │   ├── sync-card.tsx      # sync_grid_data
-│       │   ├── compute-card.tsx   # compute_grid_signals
-│       │   ├── receipt-card.tsx   # record_grid_trade
-│       │   └── trades-card.tsx    # list_grid_trades
+│   ├── etf-grid/          # grid page + five chat tool cards
+│   │   ├── index.ts       # manifest (nav item + view + locales + toolCards)
+│   │   ├── api.ts         # typed fetch client; base URL from VITE_AGENT_ENDPOINT
+│   │   ├── types.ts       # mirror of the Runtime etf_grid REST contract
+│   │   ├── tool-types.ts  # tool `data` payload shapes (bare, no REST envelopes)
+│   │   ├── tool-schemas.ts# zod parameter schemas for useRenderTool
+│   │   ├── money.ts       # BigInt decimal helpers (record-trade preview)
+│   │   ├── format.ts      # money/percent/date display formatting
+│   │   ├── grid-page.tsx  # page composition: actions, notices, sections
+│   │   ├── status-table.tsx   # per-symbol grid status + signal orders
+│   │   ├── ledger.tsx         # trade ledger: filters + pagination
+│   │   ├── record-trade-dialog.tsx  # record trade: preview + confirm + 422s
+│   │   ├── tool-cards/        # chat tool cards (one per Runtime tool)
+│   │   │   ├── index.tsx      # registrar: useRenderTool × 5 (stable tool names)
+│   │   │   ├── frame.tsx      # ToolCardFrame: streaming states + envelope parsing
+│   │   │   ├── status-card.tsx    # get_grid_status
+│   │   │   ├── sync-card.tsx      # sync_grid_data
+│   │   │   ├── compute-card.tsx   # compute_grid_signals
+│   │   │   ├── receipt-card.tsx   # record_grid_trade
+│   │   │   └── trades-card.tsx    # list_grid_trades
+│   │   └── locales/
+│   │       └── en.json    # extension `etf_grid` namespace (English)
+│   └── mi-health/         # QR account binding + safe session lifecycle page
+│       ├── index.ts       # manifest (nav item + view + locales; no toolCards)
+│       ├── api.ts         # seven typed Runtime operations + safe error mapping
+│       ├── types.ts       # strict binding/challenge/poll response contracts
+│       ├── mi-health-page.tsx # state owner, request generations, and unbind dialog
+│       ├── components/
+│       │   ├── binding-status.tsx # safe timestamps + verify/renew/unbind actions
+│       │   └── qr-binding.tsx # local QR + single-poll/cancel/recovery actions
 │       └── locales/
-│           └── en.json    # extension `etf_grid` namespace (English)
+│           └── en.json    # extension `mi_health` namespace (English)
 ├── components/
 │   ├── admin-extensions-card.tsx # global Extension enable/disable management
 │   ├── app-shell.tsx      # role-specific sidebar content + shared user area (claims, sign out)
 │   ├── auth-gate.tsx      # loading / login / callback + role state and token bridge
+│   ├── route-state.tsx    # route loading, not-found, disabled, and role-unavailable recovery
 │   └── ui/                # vendored shadcn/ui components
 ├── hooks/
 │   ├── use-extension-catalog.ts # in-memory catalog loading, failure, and abort handling
@@ -487,16 +521,16 @@ src/
 │   ├── tool-result.ts     # Runtime tool envelope: {ok,data}/{ok,error} parser
 │   └── utils.ts           # cn() class-merge helper
 ├── pages/
-│   ├── admin-page.tsx     # admin view state + system, Extension management, and Runtime users
+│   ├── admin-page.tsx     # admin routes + system, Extension management, and Runtime users
 │   ├── chat-page.tsx      # chat view: chat + tool renderers + label mapping
 │   ├── schedule-form-dialog.tsx # shared create/edit form, validation, and native error mapping
 │   └── scheduled-tasks-page.tsx # shared schedule management, details, and run history
 └── index.css              # Tailwind entry + shadcn Neutral tokens (:root/.dark)
 ```
 
-Deliberately absent: router, state-management library, backend-for-frontend,
-test scaffolding. The component library (shadcn/ui) is vendored source, not
-a runtime dependency boundary.
+Deliberately absent: React Router Data/Framework Mode, state-management library,
+backend-for-frontend, test scaffolding. The component library (shadcn/ui) is
+vendored source, not a runtime dependency boundary.
 
 ## 9. Error Handling (MVP level)
 
@@ -516,9 +550,17 @@ a runtime dependency boundary.
   scheduler-unavailable responses stay in the active dialog or Sheet. Writes
   are never retried automatically; aborting UI work is not represented as
   cancelling a server-side mutation or execution.
-- **Stale thread id** (session deleted server-side or by another client):
-  starting a new conversation or picking another session from the sidebar is
-  the documented recovery; no automatic retry logic.
+- **Mi Health authentication/session failures**: safe local messages map typed
+  Runtime error codes without rendering provider bodies. Disabled Extensions stop
+  further page requests and require a reload after re-enablement. Expired, stale,
+  owner-action, and failed QR states clear sensitive presentation and offer an
+  explicit new challenge. Network and mutation failures never retry
+  automatically; only the latest challenge/request generation may update state.
+- **Unavailable chat URL** (session deleted server-side, inaccessible, or not
+  yet persisted after an interrupted first run): ChatPage presents a dedicated
+  unavailable state with explicit retry and New chat recovery. Other history
+  failures show a separate retryable error; neither is rendered as a healthy
+  empty conversation.
 - No retry queues, offline handling, or error boundaries beyond the SDK
   defaults in this milestone.
 
@@ -527,9 +569,11 @@ a runtime dependency boundary.
 - No business logic, agent logic, or prompt construction — that is the
   Runtime's job.
 - No backend-for-frontend, server routes, or API keys of any kind.
-- No vendor-coupled services (CopilotKit Cloud/Intelligence) — AG-UI is the
-  only contract.
-- Durable user data beyond `localStorage` thread id belongs to the Runtime.
+- No vendor-coupled services (CopilotKit Cloud/Intelligence). AG-UI is the chat
+  contract; typed Runtime REST contracts cover non-chat views.
+- Durable user data beyond the application-owned language preference belongs to
+  Runtime. The active chat id comes from the URL rather than browser storage.
+  Mi Health QR, challenge, binding, and session presentation state is memory-only.
 
 ## 11. Evolution Path (later milestones)
 
@@ -540,13 +584,16 @@ a runtime dependency boundary.
 | HITL confirmations | SDK's HITL hooks + confirmation card components |
 | Thread search / archiving | Filter and archive actions on the existing Runtime-backed session list |
 | Per-Slave transparency | Consume Runtime's custom AG-UI events (Runtime ADR 0004 phase 2); subtask UI |
-| Remote/cloud deployment | Only `VITE_AGENT_ENDPOINT` changes (Runtime ADR 0005) |
+| Remote/cloud deployment | Only `VITE_AGENT_ENDPOINT` changes (Runtime ADR 0008) |
 | Tests | Introduce vitest when component logic outgrows manual walkthroughs |
 
 ## 12. References
 
 - [`AGENTS.md`](../AGENTS.md) — project conventions, tech stack, decisions
-- [`docs/plan/v0.4.3-extension-enablement.md`](plan/v0.4.3-extension-enablement.md) — current milestone plan
+- [`docs/plan/v0.5.2-application-routing.md`](plan/v0.5.2-application-routing.md) — current application-routing milestone plan
+- [`docs/plan/v0.5.1-chat-routing-and-deep-links.md`](plan/v0.5.1-chat-routing-and-deep-links.md) — completed chat routing and deep-links plan
+- [`docs/plan/v0.5.0-mi-health-account-binding.md`](plan/v0.5.0-mi-health-account-binding.md) — Mi Health account binding plan
+- [`docs/plan/v0.4.3-extension-enablement.md`](plan/v0.4.3-extension-enablement.md) — completed Extension enablement plan
 - [`docs/plan/v0.4.2-scheduled-task-management.md`](plan/v0.4.2-scheduled-task-management.md) — scheduled task management plan
 - [`docs/plan/v0.4.1-scheduled-tasks.md`](plan/v0.4.1-scheduled-tasks.md) — read-only scheduled tasks plan
 - [`docs/plan/v0.4.0-conversation-history.md`](plan/v0.4.0-conversation-history.md) — conversation history plan
@@ -560,7 +607,7 @@ a runtime dependency boundary.
 - [`docs/plan/v0.1.1-app-shell.md`](plan/v0.1.1-app-shell.md) — app shell milestone plan
 - [`docs/plan/v0.1.0-mvp-chat-client.md`](plan/v0.1.0-mvp-chat-client.md) — MVP milestone plan
 - Runtime architecture: `../../Spectres-Runtime/docs/architecture/system-architecture.md`
-- Runtime ADR 0004 (AG-UI visibility), ADR 0005 (deployment topology), ADR 0009 (Logto IdP / JWT auth): `../../Spectres-Runtime/docs/adr/`
+- Runtime ADR 0004 (AG-UI visibility), ADR 0008 (deployment topology), ADR 0009 (Logto IdP / JWT auth), ADR 0013 (Mi Health built-in Extension): `../../Spectres-Runtime/docs/adr/`
 - Logto React SDK: https://docs.logto.io/quick-starts/framework/react/
 - CopilotKit — connect AG-UI agents: https://docs.copilotkit.ai/backend/ag-ui
 - AG-UI protocol: https://docs.ag-ui.com/

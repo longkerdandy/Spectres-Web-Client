@@ -1,6 +1,6 @@
 # AGENTS.md — Spectres Web Client
 
-> Guidance for coding agents. Last updated: 2026-11-10.
+> Guidance for coding agents. Last updated: 2026-11-11.
 
 ## 1. Project Context
 
@@ -8,18 +8,22 @@ Spectres Web Client is the static React/Vite SPA for the Spectres personal AI
 assistant. It talks directly to Spectres Runtime; the Runtime and future Edge
 services are separate projects.
 
-- **Stack**: React 19, strict TypeScript, Vite, Tailwind CSS, vendored
-  shadcn/ui, CopilotKit React SDK, `@ag-ui/client`, `@logto/react`, and
-  react-i18next.
+- **Stack**: React 19, strict TypeScript, Vite, React Router Declarative Mode,
+  Tailwind CSS, vendored shadcn/ui, CopilotKit React SDK, `@ag-ui/client`,
+  `@logto/react`, and react-i18next.
 - **Implemented**: streaming Team Leader chat, generic and Extension tool cards,
-  Runtime-backed conversations, scheduled-task management, ETF Grid, Logto
-  authentication, a management-only admin console, and global Extension
-  enablement.
-- **Current milestone**: v0.5.0 Mi Health Account Binding is in `review`; follow
-  `docs/plan/v0.5.0-mi-health-account-binding.md`. Do not describe it as
-  implemented.
-- **Not implemented**: Team/Slave transparency, notifications, Mi Health UI,
-  independent Edge UI remotes, router/deep-linking, and automated tests.
+  Runtime-backed conversations, scheduled-task management, ETF Grid, Mi Health
+  account binding, Logto authentication, a management-only admin console, and
+  global Extension enablement.
+- **Current milestone**: v0.5.2 Application Routing is `completed`.
+  See `docs/plan/v0.5.2-application-routing.md`.
+- **Previous milestone**: v0.5.1 Chat Routing and Deep Links is `completed`.
+  See `docs/plan/v0.5.1-chat-routing-and-deep-links.md`.
+- **Mi Health acceptance**: v0.5.0 is `completed`; real Logto/Runtime/China-account
+  acceptance and owner approval are complete. See
+  `docs/plan/v0.5.0-mi-health-account-binding.md`.
+- **Not implemented**: Team/Slave transparency, notifications, Mi Health metrics
+  or synchronization, independent Edge UI remotes, and automated tests.
 - **Source of truth**: `docs/frontend-architecture.md` describes current frontend
   behavior; `docs/plan/` tracks milestones. Runtime's
   `docs/architecture/system-architecture.md` and `docs/adr/` own cross-layer
@@ -36,11 +40,16 @@ services are separate projects.
   Use the documented `VITE_LOGTO_*` settings for identity. Do not add parallel
   endpoint or request layers.
 - Keep business logic, durable product data, agent state, scheduling, and
-  authorization in Runtime. Browser state is for presentation; only the active
-  `thread_id` and i18n language preference are currently persisted.
-- Keep active views in local React state. Do not add a router or state-management
-  library without a milestone requiring it. Keep Chat mounted across ordinary
-  view switches.
+  authorization in Runtime. Browser state is for presentation; the active chat
+  session is selected by URL, and only the i18n language preference is persisted
+  by application code.
+- Use React Router v7 Declarative Mode for all application pages. `/chat` is the
+  new-chat route, `/chat/{session_id}` selects a persisted session, and Scheduled
+  Tasks, Extensions, and admin pages have canonical paths. Do not add Data or
+  Framework Mode, a custom History API router, or a state-management library.
+  Set `BrowserRouter useTransitions={false}` so active streaming work cannot defer
+  the visible route after the URL changes. Keep Chat mounted across ordinary view
+  switches.
 - `agent_os:admin` selects a management-only surface. Admin mode must not mount
   Chat, CopilotKit, an AG-UI agent, or ordinary Extension views, and must make no
   `/agui` requests.
@@ -124,14 +133,18 @@ the real-LLM browser walkthrough. Do not claim unverified behavior works.
 
 ## 7. Key Files
 
-- `src/app.tsx` — ordinary-user views, shell, and CopilotKit wiring
+- `src/app.tsx` — declarative ordinary-user routes, persistent Chat, and shell wiring
+- `src/chat-route.ts` — canonical application path constants and builders
+- `src/chat-thread.ts` — ephemeral new-thread ids and legacy thread-key cleanup
+- `src/components/route-state.tsx` — localized route recovery and role-unavailable states
 - `src/components/auth-gate.tsx` — authentication and mutually exclusive role surfaces
 - `src/ag-ui.ts` — authenticated AG-UI HttpAgent wiring
 - `src/auth.ts` — Logto configuration, token getter, and presentation claims
 - `src/lib/runtime-api.ts` — shared Runtime REST base URL, Bearer requests, and errors
 - `src/extensions/types.ts` — built-in Extension contribution contract
 - `src/extensions/index.ts` — build-time discovery and activation filtering
-- `src/extensions/etf-grid/` — reference vertical-slice Web Extension
+- `src/extensions/etf-grid/` — ETF Grid views and chat tool cards
+- `src/extensions/mi-health/` — in-memory QR binding and session lifecycle UI
 - `src/pages/scheduled-tasks-page.tsx` — native schedule management UI
 - `src/i18n/` — synchronous core and Extension locale registration
 - `docs/frontend-architecture.md` — living frontend architecture

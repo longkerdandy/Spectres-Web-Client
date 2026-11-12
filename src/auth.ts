@@ -32,6 +32,10 @@ export function signInRedirectUri(): string {
   return `${window.location.origin}/callback`;
 }
 
+export function postSignInRedirectUri(): string {
+  return window.location.href;
+}
+
 export function postLogoutRedirectUri(): string {
   return window.location.origin;
 }

@@ -9,7 +9,10 @@
     "loading": "Loading extensions…",
     "empty": "No enabled extensions.",
     "loadError": "Could not load extensions. Reload the page to try again.",
-    "activeViewDisabled": "This extension was disabled by an administrator. Returned to chat.",
+    "loadErrorDescription": "The Extension catalog is unavailable, so this page cannot be opened yet.",
+    "activeViewDisabled": "This extension was disabled by an administrator. Select another page or return to chat.",
+    "disabledTitle": "Extension unavailable",
+    "notFoundDescription": "This address does not match an available Extension page.",
     "disabledRequest": "This extension was disabled by an administrator. Reload the page before trying again."
   },
   "session": {
@@ -278,6 +281,14 @@
     }
   },
   "chat": {
+    "routeNotFound": "Page not found",
+    "routeNotFoundDescription": "This address does not match a chat or application page.",
+    "routeUnavailable": "Page unavailable for this account",
+    "routeUnavailableDescription": "This page belongs to a different role-specific surface. Return to your available home page.",
+    "unavailable": "Conversation unavailable",
+    "unavailableDescription": "This conversation no longer exists or is not accessible to your account.",
+    "loadError": "Could not load conversation",
+    "loadErrorDescription": "Check the Runtime connection and try again.",
     "labels": {
       "chatInputPlaceholder": "Type a message...",
       "chatInputToolbarStartTranscribeButtonLabel": "Transcribe",

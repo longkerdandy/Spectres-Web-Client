@@ -1,5 +1,12 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import {
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+} from "react-router";
 import { ChevronLeft, ChevronRight, ExternalLink } from "lucide-react";
 import {
   getDirectoryUsers,
@@ -8,8 +15,15 @@ import {
   type RuntimeInfo,
 } from "@/admin-api";
 import { logtoAdminEndpoint } from "@/auth";
+import {
+  ADMIN_HOME_PATH,
+  ADMIN_SCHEDULED_TASKS_PATH,
+  CHAT_HOME_PATH,
+  SCHEDULED_TASKS_PATH,
+} from "@/chat-route";
 import { AdminExtensionsCard } from "@/components/admin-extensions-card";
 import { AppShell } from "@/components/app-shell";
+import { RouteState } from "@/components/route-state";
 import { useExtensionCatalog } from "@/hooks/use-extension-catalog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -157,8 +171,9 @@ function SystemOverview() {
 
 export default function AdminPage() {
   const { t } = useTranslation("common");
+  const location = useLocation();
+  const navigate = useNavigate();
   const extensionCatalog = useExtensionCatalog();
-  const [view, setView] = useState<"overview" | "scheduled-tasks">("overview");
   const [page, setPage] = useState(1);
   const [directory, setDirectory] = useState<DirectoryPage | null>(null);
   const [loading, setLoading] = useState(true);
@@ -186,15 +201,41 @@ export default function AdminPage() {
   }, [page, revision]);
 
   const totalPages = Math.max(1, directory?.meta.total_pages ?? 1);
+  const view =
+    location.pathname === ADMIN_HOME_PATH
+      ? "overview"
+      : location.pathname === ADMIN_SCHEDULED_TASKS_PATH
+        ? "scheduled-tasks"
+        : "";
+  const roleUnavailable = (
+    <RouteState
+      title={t("chat.routeUnavailable")}
+      description={t("chat.routeUnavailableDescription")}
+      actionLabel={t("admin.title")}
+      actionTo={ADMIN_HOME_PATH}
+    />
+  );
 
   return (
     <TooltipProvider>
       <AppShell
         mode="admin"
         activeView={view}
-        onSelectView={(nextView) => setView(nextView === "scheduled-tasks" ? "scheduled-tasks" : "overview")}
+        onSelectView={(nextView) => {
+          const path =
+            nextView === "scheduled-tasks"
+              ? ADMIN_SCHEDULED_TASKS_PATH
+              : ADMIN_HOME_PATH;
+          if (location.pathname !== path) navigate(path);
+        }}
       >
-        {view === "scheduled-tasks" ? <ScheduledTasksPage mode="admin" /> : (
+        <Routes>
+          <Route path="/" element={<Navigate to={ADMIN_HOME_PATH} replace />} />
+          <Route
+            path={ADMIN_SCHEDULED_TASKS_PATH}
+            element={<ScheduledTasksPage mode="admin" />}
+          />
+          <Route path={ADMIN_HOME_PATH} element={(
         <main className="h-full overflow-y-auto">
           <div className="mx-auto flex max-w-6xl flex-col gap-6 p-4 md:p-8">
             <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -300,7 +341,23 @@ export default function AdminPage() {
             </Card>
           </div>
         </main>
-        )}
+          )} />
+          <Route path={CHAT_HOME_PATH} element={roleUnavailable} />
+          <Route path="/chat/:sessionId" element={roleUnavailable} />
+          <Route path={SCHEDULED_TASKS_PATH} element={roleUnavailable} />
+          <Route path="/extensions/:viewId" element={roleUnavailable} />
+          <Route
+            path="*"
+            element={
+              <RouteState
+                title={t("chat.routeNotFound")}
+                description={t("chat.routeNotFoundDescription")}
+                actionLabel={t("admin.title")}
+                actionTo={ADMIN_HOME_PATH}
+              />
+            }
+          />
+        </Routes>
       </AppShell>
     </TooltipProvider>
   );

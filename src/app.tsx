@@ -1,9 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CopilotKit } from "@copilotkit/react-core/v2";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import {
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+  useMatch,
+  useNavigate,
+  useParams,
+} from "react-router";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AppShell } from "@/components/app-shell";
+import { RouteState } from "@/components/route-state";
 import {
+  hasView,
   navItems as extensionNavItems,
   toolCardComponents,
   viewFor,
@@ -11,7 +21,15 @@ import {
 import { useExtensionCatalog } from "@/hooks/use-extension-catalog";
 import { useTranslation } from "react-i18next";
 import { AGENT_ID, createAgent, setAgentThreadId } from "./ag-ui";
-import { loadThreadId, resetThreadId, saveThreadId } from "./thread";
+import {
+  ADMIN_HOME_PATH,
+  ADMIN_SCHEDULED_TASKS_PATH,
+  CHAT_HOME_PATH,
+  chatSessionPath,
+  extensionViewPath,
+  SCHEDULED_TASKS_PATH,
+} from "./chat-route";
+import { newThreadId, removeLegacyThreadId } from "./chat-thread";
 import {
   deleteSession,
   getSessions,
@@ -22,16 +40,98 @@ import type { ViewId } from "./nav";
 import ChatPage from "./pages/chat-page";
 import ScheduledTasksPage from "./pages/scheduled-tasks-page";
 
+interface ChatState {
+  sourceKey: string | null;
+  threadId: string;
+  hasExplicitThreadId: boolean;
+  draftThreadId: string | null;
+}
+
+function createChatState(
+  sourceKey: string | null,
+  sessionId: string | null,
+): ChatState {
+  const threadId = sessionId ?? newThreadId();
+  return {
+    sourceKey,
+    threadId,
+    hasExplicitThreadId: sessionId !== null,
+    draftThreadId: sessionId === null ? threadId : null,
+  };
+}
+
+interface ExtensionRouteProps {
+  enabledExtensionIds: ReadonlySet<string>;
+  catalogLoading: boolean;
+  catalogError: Error | null;
+}
+
+function ExtensionRoute({
+  enabledExtensionIds,
+  catalogLoading,
+  catalogError,
+}: ExtensionRouteProps) {
+  const { t } = useTranslation("common");
+  const { viewId } = useParams();
+
+  if (catalogLoading) {
+    return (
+      <div className="flex h-full items-center justify-center p-6 text-sm text-muted-foreground">
+        {t("extensions.loading")}
+      </div>
+    );
+  }
+
+  if (catalogError) {
+    return (
+      <RouteState
+        title={t("extensions.loadError")}
+        description={t("extensions.loadErrorDescription")}
+        actionLabel={t("nav.newChat")}
+        actionTo={CHAT_HOME_PATH}
+      />
+    );
+  }
+
+  const view = viewId ? viewFor(viewId, enabledExtensionIds) : undefined;
+  if (view) return <view.component />;
+
+  const knownView = viewId ? hasView(viewId) : false;
+  return (
+    <RouteState
+      title={t(knownView ? "extensions.disabledTitle" : "chat.routeNotFound")}
+      description={t(
+        knownView
+          ? "extensions.activeViewDisabled"
+          : "extensions.notFoundDescription",
+      )}
+      actionLabel={t("nav.newChat")}
+      actionTo={CHAT_HOME_PATH}
+    />
+  );
+}
+
 export default function App() {
   const { t } = useTranslation("common");
-  const [threadId, setThreadId] = useState(loadThreadId);
-  const [hasExplicitThreadId, setHasExplicitThreadId] = useState(false);
-  const [view, setView] = useState<ViewId>("chat");
-  const [extensionViewDisabled, setExtensionViewDisabled] = useState(false);
+  const navigate = useNavigate();
+  const location = useLocation();
+  const newChatMatch = useMatch(CHAT_HOME_PATH);
+  const sessionMatch = useMatch("/chat/:sessionId");
+  const scheduledTasksMatch = useMatch(SCHEDULED_TASKS_PATH);
+  const extensionMatch = useMatch("/extensions/:viewId");
+  const routeSessionId = sessionMatch?.params.sessionId ?? null;
+  const chatRouteKey = newChatMatch
+    ? "new"
+    : routeSessionId
+      ? `session:${routeSessionId}`
+      : null;
+  const [chatState, setChatState] = useState<ChatState>(() =>
+    createChatState(chatRouteKey, routeSessionId),
+  );
   const [sessions, setSessions] = useState<Session[]>([]);
   const [sessionsLoading, setSessionsLoading] = useState(true);
   const [sessionsError, setSessionsError] = useState<Error | null>(null);
-  const [agent] = useState(() => createAgent(threadId));
+  const [agent] = useState(() => createAgent(chatState.threadId));
   const extensionCatalog = useExtensionCatalog();
   const enabledExtensionIds = useMemo(
     () =>
@@ -52,8 +152,22 @@ export default function App() {
   );
 
   useEffect(() => {
-    setAgentThreadId(agent, threadId);
-  }, [agent, threadId]);
+    removeLegacyThreadId();
+  }, []);
+
+  useEffect(() => {
+    if (!chatRouteKey) return;
+    setChatState((current) =>
+      current.sourceKey === chatRouteKey
+        ? current
+        : createChatState(chatRouteKey, routeSessionId),
+    );
+  }, [chatRouteKey, routeSessionId]);
+
+  useEffect(() => {
+    setAgentThreadId(agent, chatState.threadId);
+  }, [agent, chatState.threadId]);
+
   const knownSessionIds = useRef<Set<string>>(new Set());
   const abortController = useRef<AbortController | null>(null);
 
@@ -101,25 +215,49 @@ export default function App() {
     return () => controller.abort();
   }, []);
 
+  const navigatePage = useCallback(
+    (path: string, replace = false) => {
+      if (location.pathname === path) return;
+      navigate(path, { replace });
+    },
+    [location.pathname, navigate],
+  );
+
+  const startNewChat = useCallback(
+    (replace = false) => {
+      setChatState(createChatState("new", null));
+      navigatePage(CHAT_HOME_PATH, replace);
+    },
+    [navigatePage],
+  );
+
   const handleResetThread = useCallback(() => {
-    setThreadId(resetThreadId());
-    setHasExplicitThreadId(false);
-    setExtensionViewDisabled(false);
-    setView("chat");
-  }, []);
+    startNewChat();
+  }, [startNewChat]);
 
-  const handleSelectSession = useCallback((sessionId: string) => {
-    saveThreadId(sessionId);
-    setThreadId(sessionId);
-    setHasExplicitThreadId(true);
-    setExtensionViewDisabled(false);
-    setView("chat");
-  }, []);
+  const handleRecoverWithNewChat = useCallback(() => {
+    startNewChat(true);
+  }, [startNewChat]);
 
-  const handleSelectView = useCallback((nextView: ViewId) => {
-    setExtensionViewDisabled(false);
-    setView(nextView);
-  }, []);
+  const handleSelectSession = useCallback(
+    (sessionId: string) => {
+      navigatePage(chatSessionPath(sessionId));
+    },
+    [navigatePage],
+  );
+
+  const handleSelectView = useCallback(
+    (nextView: ViewId) => {
+      if (nextView === "chat") {
+        navigatePage(CHAT_HOME_PATH);
+      } else if (nextView === "scheduled-tasks") {
+        navigatePage(SCHEDULED_TASKS_PATH);
+      } else {
+        navigatePage(extensionViewPath(nextView));
+      }
+    },
+    [navigatePage],
+  );
 
   const handleRenameSession = useCallback(
     async (sessionId: string, name: string) => {
@@ -141,39 +279,62 @@ export default function App() {
       setSessions((current) =>
         current.filter((session) => session.session_id !== sessionId),
       );
-      if (sessionId === threadId) {
-        handleResetThread();
+      if (routeSessionId === sessionId) {
+        startNewChat(true);
+      } else if (
+        chatState.hasExplicitThreadId &&
+        chatState.threadId === sessionId
+      ) {
+        setChatState(createChatState(null, null));
       }
     },
-    [threadId, handleResetThread],
+    [chatState.hasExplicitThreadId, chatState.threadId, routeSessionId, startNewChat],
   );
 
+  const handleRunInitialized = useCallback(() => {
+    if (!newChatMatch) return;
+    const threadId = chatState.threadId;
+    setChatState((current) => ({
+      ...current,
+      sourceKey: `session:${threadId}`,
+      hasExplicitThreadId: true,
+      draftThreadId: threadId,
+    }));
+    navigate(chatSessionPath(threadId), { replace: true });
+  }, [chatState.threadId, navigate, newChatMatch]);
+
   const handleRunFinalized = useCallback(() => {
-    if (!knownSessionIds.current.has(threadId)) {
+    if (!knownSessionIds.current.has(chatState.threadId)) {
       void refreshSessions();
     }
-  }, [threadId, refreshSessions]);
+  }, [chatState.threadId, refreshSessions]);
 
-  useEffect(() => {
-    if (
-      extensionCatalog.catalog &&
-      view !== "chat" &&
-      view !== "scheduled-tasks" &&
-      !viewFor(view, enabledExtensionIds)
-    ) {
-      setExtensionViewDisabled(true);
-      setView("chat");
-    }
-  }, [enabledExtensionIds, extensionCatalog.catalog, view]);
-
-  const extensionView =
-    view === "chat" ? undefined : viewFor(view, enabledExtensionIds);
+  const activeView: ViewId = chatRouteKey
+    ? "chat"
+    : scheduledTasksMatch
+      ? "scheduled-tasks"
+      : extensionMatch?.params.viewId ?? "";
+  const restoreHistory =
+    chatState.hasExplicitThreadId &&
+    chatState.threadId !== chatState.draftThreadId;
+  const roleUnavailable = (
+    <RouteState
+      title={t("chat.routeUnavailable")}
+      description={t("chat.routeUnavailableDescription")}
+      actionLabel={t("nav.newChat")}
+      actionTo={CHAT_HOME_PATH}
+    />
+  );
 
   return (
     <TooltipProvider>
       <AppShell
-        activeView={view}
-        activeThreadId={threadId}
+        activeView={activeView}
+        activeThreadId={
+          chatRouteKey && chatState.hasExplicitThreadId
+            ? chatState.threadId
+            : undefined
+        }
         sessions={sessions}
         sessionsLoading={sessionsLoading}
         sessionsError={sessionsError}
@@ -192,30 +353,60 @@ export default function App() {
           selfManagedAgents={{ [AGENT_ID]: agent }}
           showIntelligenceIndicator={false}
         >
-          {/* Kept mounted while non-chat views are shown so the conversation
-              state survives view switches. */}
           <div
-            className={view === "chat" ? "flex h-full flex-col" : "hidden"}
+            className={chatRouteKey ? "flex h-full flex-col" : "hidden"}
           >
-            {extensionViewDisabled && (
-              <Alert>
-                <AlertDescription>
-                  {t("extensions.activeViewDisabled")}
-                </AlertDescription>
-              </Alert>
-            )}
             <div className="min-h-0 flex-1">
               <ChatPage
-                threadId={threadId}
-                hasExplicitThreadId={hasExplicitThreadId}
+                threadId={chatState.threadId}
+                hasExplicitThreadId={chatState.hasExplicitThreadId}
+                restoreHistory={restoreHistory}
                 toolCards={enabledToolCards}
+                onRunInitialized={handleRunInitialized}
                 onRunFinalized={handleRunFinalized}
+                onNewChat={handleRecoverWithNewChat}
               />
             </div>
           </div>
         </CopilotKit>
-        {extensionView && <extensionView.component />}
-        {view === "scheduled-tasks" && <ScheduledTasksPage mode="user" />}
+        <Routes>
+          <Route
+            path="/"
+            element={<Navigate to={CHAT_HOME_PATH} replace />}
+          />
+          <Route path={CHAT_HOME_PATH} element={null} />
+          <Route path="/chat/:sessionId" element={null} />
+          <Route
+            path={SCHEDULED_TASKS_PATH}
+            element={<ScheduledTasksPage mode="user" />}
+          />
+          <Route
+            path="/extensions/:viewId"
+            element={
+              <ExtensionRoute
+                enabledExtensionIds={enabledExtensionIds}
+                catalogLoading={extensionCatalog.loading}
+                catalogError={extensionCatalog.error}
+              />
+            }
+          />
+          <Route path={ADMIN_HOME_PATH} element={roleUnavailable} />
+          <Route
+            path={ADMIN_SCHEDULED_TASKS_PATH}
+            element={roleUnavailable}
+          />
+          <Route
+            path="*"
+            element={
+              <RouteState
+                title={t("chat.routeNotFound")}
+                description={t("chat.routeNotFoundDescription")}
+                actionLabel={t("nav.newChat")}
+                actionTo={CHAT_HOME_PATH}
+              />
+            }
+          />
+        </Routes>
       </AppShell>
     </TooltipProvider>
   );

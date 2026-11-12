@@ -107,6 +107,10 @@ export function viewFor(
   return undefined;
 }
 
+export function hasView(id: string): boolean {
+  return viewIds.has(id);
+}
+
 /** Enabled tool-card registrar components, in scan order. */
 export function toolCardComponents(
   enabledIds: ReadonlySet<string>,

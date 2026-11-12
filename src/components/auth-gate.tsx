@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useHandleSignInCallback, useLogto } from "@logto/react";
+import { useLocation } from "react-router";
 import { useTranslation } from "react-i18next";
 import App from "@/app";
 import AdminPage from "@/pages/admin-page";
@@ -7,6 +8,7 @@ import {
   accessToken,
   decodeAccessToken,
   logtoApiResource,
+  postSignInRedirectUri,
   registerAuthHandlers,
   signInRedirectUri,
 } from "@/auth";
@@ -23,9 +25,7 @@ function LoadingScreen() {
   const { t } = useTranslation("common");
   return (
     <CenteredScreen>
-      <span className="text-sm text-muted-foreground">
-        {t("auth.loading")}
-      </span>
+      <span className="text-sm text-muted-foreground">{t("auth.loading")}</span>
     </CenteredScreen>
   );
 }
@@ -33,16 +33,17 @@ function LoadingScreen() {
 function SignInRedirect() {
   const { signIn } = useLogto();
   useEffect(() => {
-    void signIn(signInRedirectUri());
+    void signIn({
+      redirectUri: signInRedirectUri(),
+      postRedirectUri: postSignInRedirectUri(),
+    });
   }, [signIn]);
   return <LoadingScreen />;
 }
 
 function SignInCallback() {
   const { t } = useTranslation("common");
-  const { isLoading, isAuthenticated, error } = useHandleSignInCallback(() => {
-    window.location.replace("/");
-  });
+  const { isLoading, isAuthenticated, error } = useHandleSignInCallback();
   if (error) {
     return (
       <CenteredScreen>
@@ -67,7 +68,11 @@ function AuthBridge({ onToken }: { onToken: (token: string) => void }) {
         if (token) onToken(token);
         return token;
       },
-      () => void signIn(signInRedirectUri()),
+      () =>
+        void signIn({
+          redirectUri: signInRedirectUri(),
+          postRedirectUri: postSignInRedirectUri(),
+        }),
     );
     void accessToken();
   }, [getAccessToken, onToken, signIn]);
@@ -103,8 +108,9 @@ function AuthenticatedSurface() {
 
 export function AuthGate() {
   const { isLoading, isAuthenticated } = useLogto();
+  const location = useLocation();
 
-  if (window.location.pathname === "/callback") {
+  if (location.pathname === "/callback") {
     return <SignInCallback />;
   }
   if (!isAuthenticated) {

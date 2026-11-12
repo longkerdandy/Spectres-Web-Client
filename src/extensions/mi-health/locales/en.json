@@ -1,0 +1,89 @@
+{
+  "nav": {
+    "title": "Mi Health"
+  },
+  "page": {
+    "title": "Mi Health",
+    "description": "Bind one China-region Xiaomi account and manage its health-session connection."
+  },
+  "loading": "Loading binding status…",
+  "status": {
+    "title": "Binding status",
+    "authenticated": "Connected",
+    "reauth_required": "Reauthorization required",
+    "unbound": "Not bound",
+    "region": "Region: China",
+    "boundAt": "Bound",
+    "verifiedAt": "Last verified",
+    "renewedAt": "Last renewed",
+    "notAvailable": "Not yet"
+  },
+  "actions": {
+    "retryStatus": "Retry status",
+    "bind": "Bind Xiaomi account",
+    "reauthorize": "Reauthorize with QR code",
+    "cancel": "Cancel",
+    "cancelling": "Cancelling…",
+    "retryPoll": "Check approval again",
+    "openApproval": "Open approval page",
+    "newQR": "Start a new QR code",
+    "starting": "Creating QR code…",
+    "verify": "Verify connection",
+    "verifying": "Verifying…",
+    "renew": "Renew session",
+    "renewing": "Renewing…",
+    "unbind": "Unbind",
+    "unbinding": "Unbinding…",
+    "dismiss": "Dismiss"
+  },
+  "binding": {
+    "title": "Xiaomi account binding",
+    "description": "Use a QR code to approve access in Xiaomi's owner-approval flow. No Xiaomi password or SMS code is requested here.",
+    "reauthDescription": "Xiaomi requires renewed owner approval. Start a new QR code to reauthorize this binding."
+  },
+  "qr": {
+    "title": "Approve with Xiaomi",
+    "instructions": "Scan this QR code using the Xiaomi owner-approval flow for a China-region account, then approve the request on your own device.",
+    "accessibility": "Xiaomi account approval QR code. Use the accompanying instructions to scan it.",
+    "waiting": "Waiting for owner approval…",
+    "waitingHint": "Keep this page open while the Runtime waits once for approval.",
+    "timeout": "The current Runtime wait window is about {{seconds}} seconds. This is not a guaranteed QR expiry time.",
+    "retryHint": "The Runtime wait ended without approval. You can check this challenge again or start a new QR code.",
+    "cancelHint": "Cancel explicitly invalidates this challenge. Leaving the page only stops local waiting.",
+    "ownerActionTitle": "Xiaomi requires owner action",
+    "ownerActionDescription": "Complete any security step requested by Xiaomi, then start a new QR challenge.",
+    "failedTitle": "QR approval did not complete",
+    "failedDescription": "Start a new QR challenge to try again."
+  },
+  "connection": {
+    "title": "Connection and session",
+    "description": "Verification checks Profile connectivity without displaying or storing Profile details. Renewal rotates the current session only when you request it.",
+    "verified": "Connection status and timestamps come from Runtime.",
+    "reauthNeeded": "Reauthorization is required before verification or renewal can continue."
+  },
+  "unbind": {
+    "title": "Unbind Xiaomi account?",
+    "description": "Runtime will delete your stored Xiaomi binding and active QR attempts. This does not change or delete your Xiaomi account.",
+    "confirm": "Unbind account"
+  },
+  "disabled": {
+    "title": "Mi Health is disabled",
+    "description": "An administrator has disabled this Extension. Reload the page after it is re-enabled; no further requests will be made from this page."
+  },
+  "errors": {
+    "extension_disabled": "Mi Health was disabled by an administrator. Reload the page after it is re-enabled.",
+    "challenge_not_found": "This QR challenge is stale or no longer available. Start a new QR code.",
+    "challenge_expired": "This QR challenge expired. Start a new QR code.",
+    "owner_action_required": "Xiaomi requires owner action before authentication can continue.",
+    "authentication_required": "Xiaomi authentication is required. Reauthorize with a new QR code.",
+    "binding_exists": "A Xiaomi account is already bound. Refresh the status before starting another binding.",
+    "not_bound": "No Xiaomi account is currently bound.",
+    "provider_unavailable": "Xiaomi is unavailable or returned an invalid response. Try again later.",
+    "credential_protection_unavailable": "Runtime credential protection is not configured correctly. Contact the administrator; do not provide an encryption key here.",
+    "authentication": "Your Runtime session expired. Sign in again to continue.",
+    "forbidden": "You do not have permission to perform this operation.",
+    "validation": "Runtime rejected the request. Review the validation details and try again.",
+    "network": "The Runtime could not be reached. Check the connection and try again explicitly.",
+    "request": "The operation could not be completed. Try again explicitly."
+  }
+}
