@@ -309,7 +309,8 @@
       "chatToggleOpenLabel": "Open chat",
       "chatToggleCloseLabel": "Close chat",
       "modalHeaderTitle": "Spectres",
-      "welcomeMessageText": "How can I help you today?"
+      "welcomeMessageText": "How can I help you today?",
+      "reasoningMessageThinkingLabel": "Thinking…"
     }
   }
 }

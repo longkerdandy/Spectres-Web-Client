@@ -3,15 +3,22 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentProps,
   type ComponentType,
 } from "react";
 import {
   CopilotChat,
+  CopilotChatAssistantMessage,
   CopilotChatConfigurationProvider,
+  CopilotChatReasoningMessage,
   useAgent,
   useDefaultRenderTool,
 } from "@copilotkit/react-core/v2";
-import type { CopilotChatLabels } from "@copilotkit/react-core/v2";
+import type {
+  CopilotChatAssistantMessageProps,
+  CopilotChatLabels,
+  CopilotChatReasoningMessageProps,
+} from "@copilotkit/react-core/v2";
 import type { Message } from "@ag-ui/core";
 import { useTranslation } from "react-i18next";
 import { AGENT_ID } from "@/ag-ui";
@@ -46,7 +53,49 @@ const LABEL_KEYS = [
   "chatToggleCloseLabel",
   "modalHeaderTitle",
   "welcomeMessageText",
+  "reasoningMessageThinkingLabel",
 ] as const satisfies readonly (keyof CopilotChatLabels)[];
+
+const AssistantMessage = Object.assign(
+  function AssistantMessage(props: CopilotChatAssistantMessageProps) {
+    const hasContent = Boolean(props.message.content?.trim());
+    if (hasContent) return <CopilotChatAssistantMessage {...props} />;
+    return (
+      <CopilotChatAssistantMessage
+        {...props}
+        markdownRenderer={() => null}
+        toolbarVisible={false}
+      />
+    );
+  },
+  CopilotChatAssistantMessage,
+);
+
+function ReasoningContent({
+  className,
+  ...props
+}: ComponentProps<typeof CopilotChatReasoningMessage.Content>) {
+  return (
+    <CopilotChatReasoningMessage.Content
+      {...props}
+      className={[
+        "[&_li]:whitespace-pre-wrap [&_p]:whitespace-pre-wrap",
+        className,
+      ]
+        .filter(Boolean)
+        .join(" ")}
+    />
+  );
+}
+
+const ReasoningMessage = Object.assign(
+  function ReasoningMessage(props: CopilotChatReasoningMessageProps) {
+    return (
+      <CopilotChatReasoningMessage {...props} contentView={ReasoningContent} />
+    );
+  },
+  CopilotChatReasoningMessage,
+);
 
 function flattenContent(content: unknown): string {
   if (typeof content === "string") return content;
@@ -71,21 +120,24 @@ function flattenContent(content: unknown): string {
 
 function toAgUiMessages(history: SessionMessage[] | undefined): Message[] {
   if (!history) return [];
-  return history
-    .filter(
-      (msg): msg is SessionMessage & { role: "user" | "assistant" } =>
-        msg.role === "user" || msg.role === "assistant",
-    )
-    .map((msg) => ({
-      id: crypto.randomUUID(),
-      role: msg.role,
-      content: flattenContent(msg.content),
-    }));
+  return history.flatMap((msg): Message[] => {
+    if (msg.role !== "user" && msg.role !== "assistant") return [];
+    const content = flattenContent(msg.content);
+    if (msg.role === "assistant" && !content.trim()) return [];
+    return [
+      {
+        id: crypto.randomUUID(),
+        role: msg.role,
+        content,
+      },
+    ];
+  });
 }
 
 interface ChatPageProps {
   threadId: string;
   hasExplicitThreadId: boolean;
+  draftRunActive: boolean;
   restoreHistory: boolean;
   toolCards: ComponentType[];
   onRunInitialized?: () => void;
@@ -219,6 +271,11 @@ function ChatContent({
       className="h-full"
       labels={labels}
       isConnecting={historyStatus === "loading"}
+      messageView={{
+        assistantMessage: AssistantMessage,
+        reasoningMessage: ReasoningMessage,
+        toolCallDisplay: "turn",
+      }}
     />
   );
 }
@@ -228,7 +285,7 @@ export default function ChatPage(props: ChatPageProps) {
     <CopilotChatConfigurationProvider
       agentId={AGENT_ID}
       threadId={props.threadId}
-      hasExplicitThreadId={props.hasExplicitThreadId}
+      hasExplicitThreadId={props.hasExplicitThreadId && !props.draftRunActive}
     >
       {props.toolCards.map((ToolCards, index) => (
         <ToolCards key={index} />

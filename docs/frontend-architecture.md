@@ -102,8 +102,11 @@ Sits on React and the AG-UI client. Four pieces are used:
   Intelligence backend to report on).
 - **prebuilt chat component** (`CopilotChat` from the same v2 surface):
   message list, streaming rendering, input. Its built-in English labels
-  (placeholder, welcome message, disclaimer, toolbar tooltips) are fed
-  from the i18n layer (§4).
+  (placeholder, welcome message, disclaimer, toolbar tooltips, reasoning state)
+  are fed from the i18n layer (§4). Turn-based tool display groups reasoning,
+  narration, and tool calls into a working phase that folds after the reply.
+  Assistant and reasoning slot wrappers suppress contentless text/toolbars and
+  preserve reasoning line breaks without replacing the SDK's lifecycle logic.
 - **built-in generic tool-call renderer** (`useDefaultRenderTool`): tool
   calls appear as cards with running/done states. It is the wildcard
   (`"*"`) fallback for every tool without a named renderer.
@@ -215,14 +218,18 @@ The thinnest layer — everything above is library code:
   no request assigns `user_id`, and no UI promises sync/recompute ordering.
 - **ChatPage**: composes the prebuilt chat component, enables the generic
   tool renderer, mounts the extension-contributed tool-card registrars (§3),
-  and maps the SDK's chat labels from `common` namespace keys. It restores
-  history only for URL-selected persisted sessions, aborts obsolete reads, and
-  presents distinct unavailable and retryable failure states.
+  and maps the SDK's chat labels from `common` namespace keys. Live replies use
+  a foldable working phase; empty assistant shells render no text or toolbar.
+  It restores only user messages and non-empty assistant text for URL-selected
+  persisted sessions, aborts obsolete reads, and presents distinct unavailable
+  and retryable failure states. Reasoning and tool history are not restored.
 - **`chat-route.ts` and `chat-thread.ts`**: canonical path constants/builders and
   ephemeral new-thread id helpers. `/chat` performs no session-detail request and
   persists no active id. The first run promotes the draft to
   `/chat/{thread_id}` with router replace navigation without interrupting
-  streaming; direct loads and session selection restore the URL-identified
+  streaming; CopilotKit's persisted-thread connection is deferred until that
+  first run finalizes so its restore logic cannot clear the active draft.
+  Direct loads and session selection restore the URL-identified
   Runtime session. New chats appear in the sidebar only after Runtime persistence
   and an `onRunFinalized` session-list refresh. The i18n language preference is
   the only application-owned durable browser preference.
@@ -444,15 +451,16 @@ branches anywhere in the code.
 4. The Runtime runs the Team Leader Agent and streams AG-UI events back
    over SSE. Cross-origin is allowed because the Runtime's CORS allowlist
    contains this app's origin.
-5. CopilotKit maps events to UI updates: text deltas append to the
-   assistant message, tool-call events drive the renderer cards,
-   run-finished completes the turn.
+5. CopilotKit maps events to UI updates: reasoning deltas feed the foldable
+   Thinking view, text deltas append to assistant messages, and tool-call events
+   drive renderer cards inside the current working phase. Run-finished completes
+   the turn and folds its work area, leaving the final answer visible.
 6. The Runtime persists the run in PostgreSQL under the thread's session;
    `onRunFinalized` refreshes the Runtime-backed session list. A later page load
-   of the same `/chat/{session_id}` URL continues the conversation with
-   server-side history.
+   of the same `/chat/{session_id}` URL restores only user and non-empty
+   assistant text; reasoning and tool history remain excluded.
 
-## 8. Source Layout (v0.5.2)
+## 8. Source Layout (v0.5.3)
 
 ```text
 src/

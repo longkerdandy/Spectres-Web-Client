@@ -45,6 +45,7 @@ interface ChatState {
   threadId: string;
   hasExplicitThreadId: boolean;
   draftThreadId: string | null;
+  draftRunActive: boolean;
 }
 
 function createChatState(
@@ -57,6 +58,7 @@ function createChatState(
     threadId,
     hasExplicitThreadId: sessionId !== null,
     draftThreadId: sessionId === null ? threadId : null,
+    draftRunActive: false,
   };
 }
 
@@ -299,11 +301,15 @@ export default function App() {
       sourceKey: `session:${threadId}`,
       hasExplicitThreadId: true,
       draftThreadId: threadId,
+      draftRunActive: true,
     }));
     navigate(chatSessionPath(threadId), { replace: true });
   }, [chatState.threadId, navigate, newChatMatch]);
 
   const handleRunFinalized = useCallback(() => {
+    setChatState((current) =>
+      current.draftRunActive ? { ...current, draftRunActive: false } : current,
+    );
     if (!knownSessionIds.current.has(chatState.threadId)) {
       void refreshSessions();
     }
@@ -360,6 +366,7 @@ export default function App() {
               <ChatPage
                 threadId={chatState.threadId}
                 hasExplicitThreadId={chatState.hasExplicitThreadId}
+                draftRunActive={chatState.draftRunActive}
                 restoreHistory={restoreHistory}
                 toolCards={enabledToolCards}
                 onRunInitialized={handleRunInitialized}

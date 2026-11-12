@@ -1,6 +1,6 @@
 # AGENTS.md — Spectres Web Client
 
-> Guidance for coding agents. Last updated: 2026-11-11.
+> Guidance for coding agents. Last updated: 2026-11-12.
 
 ## 1. Project Context
 
@@ -15,10 +15,10 @@ services are separate projects.
   Runtime-backed conversations, scheduled-task management, ETF Grid, Mi Health
   account binding, Logto authentication, a management-only admin console, and
   global Extension enablement.
-- **Current milestone**: v0.5.2 Application Routing is `completed`.
+- **Current milestone**: v0.5.3 Conversation Presentation is `completed`.
+  See `docs/plan/v0.5.3-conversation-presentation.md`.
+- **Previous milestone**: v0.5.2 Application Routing is `completed`.
   See `docs/plan/v0.5.2-application-routing.md`.
-- **Previous milestone**: v0.5.1 Chat Routing and Deep Links is `completed`.
-  See `docs/plan/v0.5.1-chat-routing-and-deep-links.md`.
 - **Mi Health acceptance**: v0.5.0 is `completed`; real Logto/Runtime/China-account
   acceptance and owner approval are complete. See
   `docs/plan/v0.5.0-mi-health-account-binding.md`.
