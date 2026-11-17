@@ -1,6 +1,6 @@
 # AGENTS.md — Spectres Web Client
 
-> Guidance for coding agents. Last updated: 2026-11-12.
+> Guidance for coding agents. Last updated: 2026-11-17.
 
 ## 1. Project Context
 
@@ -13,17 +13,17 @@ services are separate projects.
   `@logto/react`, and react-i18next.
 - **Implemented**: streaming Team Leader chat, generic and Extension tool cards,
   Runtime-backed conversations, scheduled-task management, ETF Grid, Mi Health
-  account binding, Logto authentication, a management-only admin console, and
-  global Extension enablement.
-- **Current milestone**: v0.5.3 Conversation Presentation is `completed`.
+  account binding and manual synchronization status, Logto authentication, a
+  management-only admin console, and global Extension enablement.
+- **Current milestone**: v0.5.4 Mi Health Synchronization Status is `in_progress`.
+  See `docs/plan/v0.5.4-mi-health-sync-status.md`.
+- **Previous milestone**: v0.5.3 Conversation Presentation is `completed`.
   See `docs/plan/v0.5.3-conversation-presentation.md`.
-- **Previous milestone**: v0.5.2 Application Routing is `completed`.
-  See `docs/plan/v0.5.2-application-routing.md`.
 - **Mi Health acceptance**: v0.5.0 is `completed`; real Logto/Runtime/China-account
   acceptance and owner approval are complete. See
   `docs/plan/v0.5.0-mi-health-account-binding.md`.
 - **Not implemented**: Team/Slave transparency, notifications, Mi Health metrics
-  or synchronization, independent Edge UI remotes, and automated tests.
+  or automatic synchronization, independent Edge UI remotes, and automated tests.
 - **Source of truth**: `docs/frontend-architecture.md` describes current frontend
   behavior; `docs/plan/` tracks milestones. Runtime's
   `docs/architecture/system-architecture.md` and `docs/adr/` own cross-layer
@@ -144,7 +144,7 @@ the real-LLM browser walkthrough. Do not claim unverified behavior works.
 - `src/extensions/types.ts` — built-in Extension contribution contract
 - `src/extensions/index.ts` — build-time discovery and activation filtering
 - `src/extensions/etf-grid/` — ETF Grid views and chat tool cards
-- `src/extensions/mi-health/` — in-memory QR binding and session lifecycle UI
+- `src/extensions/mi-health/` — in-memory QR binding, session lifecycle, current-process run status, and durable checkpoint health UI
 - `src/pages/scheduled-tasks-page.tsx` — native schedule management UI
 - `src/i18n/` — synchronous core and Extension locale registration
 - `docs/frontend-architecture.md` — living frontend architecture

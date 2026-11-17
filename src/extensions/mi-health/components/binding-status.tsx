@@ -1,4 +1,10 @@
-import { Loader2, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
+import {
+  CircleAlert,
+  Loader2,
+  RefreshCw,
+  ShieldCheck,
+  Trash2,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -10,6 +16,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { formatTimestamp } from "../format";
 import type { BindingStatus } from "../types";
 
 export type ConnectionOperation = "verify" | "renew" | "unbind" | null;
@@ -17,6 +24,7 @@ export type ConnectionOperation = "verify" | "renew" | "unbind" | null;
 interface BindingStatusCardProps {
   binding: BindingStatus;
   pending: ConnectionOperation;
+  activeSync: boolean;
   errorMessage: string | null;
   validationMessage: string | null;
   onVerify: () => void;
@@ -24,19 +32,10 @@ interface BindingStatusCardProps {
   onUnbind: () => void;
 }
 
-function formatTimestamp(value: string | null, fallback: string): string {
-  if (!value) return fallback;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return fallback;
-  return new Intl.DateTimeFormat("en", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(date);
-}
-
 export function BindingStatusCard({
   binding,
   pending,
+  activeSync,
   errorMessage,
   validationMessage,
   onVerify,
@@ -45,6 +44,7 @@ export function BindingStatusCard({
 }: BindingStatusCardProps) {
   const { t } = useTranslation("mi_health");
   const unavailable = t("status.notAvailable");
+  const authenticated = binding.status === "authenticated";
 
   return (
     <Card>
@@ -54,9 +54,13 @@ export function BindingStatusCard({
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex flex-wrap items-center gap-2" aria-live="polite">
-          <Badge variant="secondary">
-            <ShieldCheck data-icon="inline-start" />
-            {t("status.authenticated")}
+          <Badge variant={authenticated ? "secondary" : "destructive"}>
+            {authenticated ? (
+              <ShieldCheck data-icon="inline-start" />
+            ) : (
+              <CircleAlert data-icon="inline-start" />
+            )}
+            {t(`status.${binding.status}`)}
           </Badge>
           <span className="text-sm text-muted-foreground">
             {t("status.region")}
@@ -77,6 +81,9 @@ export function BindingStatusCard({
           </div>
         </dl>
         <p className="text-xs text-muted-foreground">{t("connection.verified")}</p>
+        {activeSync && (
+          <p className="text-sm text-muted-foreground">{t("connection.activeSync")}</p>
+        )}
         {errorMessage && (
           <Alert variant="destructive">
             <AlertDescription>
@@ -90,7 +97,7 @@ export function BindingStatusCard({
         <div className="flex flex-wrap gap-2">
           <Button
             variant="outline"
-            disabled={pending !== null}
+            disabled={pending !== null || !authenticated}
             onClick={onVerify}
           >
             {pending === "verify" ? (
@@ -102,7 +109,7 @@ export function BindingStatusCard({
           </Button>
           <Button
             variant="outline"
-            disabled={pending !== null}
+            disabled={pending !== null || !authenticated}
             onClick={onRenew}
           >
             {pending === "renew" ? (
@@ -114,7 +121,7 @@ export function BindingStatusCard({
           </Button>
           <Button
             variant="destructive"
-            disabled={pending !== null}
+            disabled={pending !== null || activeSync}
             onClick={onUnbind}
           >
             {pending === "unbind" ? (

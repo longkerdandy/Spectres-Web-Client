@@ -1,5 +1,11 @@
 import { RuntimeApiError, runtimeRequest } from "@/lib/runtime-api";
-import type { BindingStatus, QRChallenge, QRPollResult } from "./types";
+import type {
+  BindingStatus,
+  QRChallenge,
+  QRPollResult,
+  SyncRun,
+  SyncStatus,
+} from "./types";
 
 const API_BASE = "/api/v1/extensions/mi-health";
 
@@ -85,20 +91,41 @@ export function renewSession(signal?: AbortSignal): Promise<BindingStatus> {
   return request("/session/renew", { method: "POST", signal });
 }
 
+export function startSync(signal?: AbortSignal): Promise<SyncRun> {
+  return request("/sync", { method: "POST", signal });
+}
+
+export function getSyncStatus(signal?: AbortSignal): Promise<SyncStatus> {
+  return request("/sync/status", { signal });
+}
+
+export function miHealthErrorCodeKey(code: string | null | undefined): string | null {
+  switch (code) {
+    case "extension_disabled":
+    case "challenge_not_found":
+    case "challenge_expired":
+    case "owner_action_required":
+    case "authentication_required":
+    case "binding_exists":
+    case "not_bound":
+    case "sync_in_progress":
+    case "provider_unavailable":
+    case "credential_protection_unavailable":
+    case "checkpoint_conflict":
+    case "invalid_provider_record":
+    case "database_write_failed":
+    case "sync_failed":
+    case "interrupted":
+      return `errors.${code}`;
+    default:
+      return null;
+  }
+}
+
 export function miHealthErrorKey(error: unknown): string {
   if (error instanceof MiHealthApiError) {
-    switch (error.code) {
-      case "extension_disabled":
-      case "challenge_not_found":
-      case "challenge_expired":
-      case "owner_action_required":
-      case "authentication_required":
-      case "binding_exists":
-      case "not_bound":
-      case "provider_unavailable":
-      case "credential_protection_unavailable":
-        return `errors.${error.code}`;
-    }
+    const codeKey = miHealthErrorCodeKey(error.code);
+    if (codeKey !== null) return codeKey;
     if (error.status === 401) return "errors.authentication";
     if (error.status === 403) return "errors.forbidden";
     if (error.status === 422) return "errors.validation";

@@ -4,7 +4,7 @@
   },
   "page": {
     "title": "Mi Health",
-    "description": "Bind one China-region Xiaomi account and manage its health-session connection."
+    "description": "Manage your China-region Xiaomi connection and synchronize your health data into Runtime without displaying personal health values here."
   },
   "loading": "Loading binding status…",
   "status": {
@@ -19,7 +19,7 @@
     "notAvailable": "Not yet"
   },
   "actions": {
-    "retryStatus": "Retry status",
+    "retryStatus": "Retry binding status",
     "bind": "Bind Xiaomi account",
     "reauthorize": "Reauthorize with QR code",
     "cancel": "Cancel",
@@ -34,12 +34,17 @@
     "renewing": "Renewing…",
     "unbind": "Unbind",
     "unbinding": "Unbinding…",
+    "syncNow": "Sync now",
+    "startingSync": "Starting synchronization…",
+    "syncing": "Synchronizing…",
+    "refreshingStatus": "Refreshing…",
+    "retrySyncStatus": "Retry synchronization status",
     "dismiss": "Dismiss"
   },
   "binding": {
     "title": "Xiaomi account binding",
     "description": "Use a QR code to approve access in Xiaomi's owner-approval flow. No Xiaomi password or SMS code is requested here.",
-    "reauthDescription": "Xiaomi requires renewed owner approval. Start a new QR code to reauthorize this binding."
+    "reauthDescription": "Xiaomi requires renewed owner approval. Start a new QR code to reauthorize this binding. Current-process run status and durable stream health remain visible below when available."
   },
   "qr": {
     "title": "Approve with Xiaomi",
@@ -59,16 +64,87 @@
     "title": "Connection and session",
     "description": "Verification checks Profile connectivity without displaying or storing Profile details. Renewal rotates the current session only when you request it.",
     "verified": "Connection status and timestamps come from Runtime.",
-    "reauthNeeded": "Reauthorization is required before verification or renewal can continue."
+    "reauthNeeded": "Reauthorization is required before synchronization, verification, or renewal can continue. Existing synchronization state is preserved.",
+    "activeSync": "Unbind is available after the active synchronization finishes."
   },
   "unbind": {
     "title": "Unbind Xiaomi account?",
-    "description": "Runtime will delete your stored Xiaomi binding and active QR attempts. This does not change or delete your Xiaomi account.",
+    "description": "Runtime will delete your stored Xiaomi binding, active QR attempts, Mi Fitness health contribution, current-process run snapshots, and legacy Mi Health synchronization history. Other providers' data remains unchanged. This does not change or delete your Xiaomi account.",
     "confirm": "Unbind account"
+  },
+  "sync": {
+    "title": "Synchronization",
+    "description": "Synchronization retrieves Xiaomi cloud data and updates your Runtime health records. This page shows operational status only, not health measurements or history.",
+    "processStatusNote": "Active and latest runs reflect the current Runtime process. Data coverage and stream health come from durable checkpoints.",
+    "activeRun": "Active synchronization",
+    "latestRun": "Last synchronization",
+    "neverSyncedTitle": "No synchronization run observed",
+    "neverSyncedDescription": "No active or latest run is available from the current Runtime process. Data coverage and stream health remain available below.",
+    "progress": "{{completed}} of {{total}} streams completed",
+    "streamTableTitle": "Stream synchronization status",
+    "streamTableDescription": "Data coverage is the end of the last successfully committed window, shown alongside current checkpoint health and the selected active or latest run.",
+    "streamTableCaption": "Per-stream data coverage, current health, selected run outcome, backfill state, and safe error details.",
+    "coverageThrough": "Through {{time}}",
+    "lastFailureAt": "Latest failure",
+    "noDetails": "—",
+    "processedRecords": "{{count}} records processed or updated",
+    "columns": {
+      "stream": "Stream",
+      "dataCoverage": "Data coverage",
+      "currentHealth": "Current health",
+      "runOutcome": "Selected run",
+      "backfill": "Initial backfill",
+      "details": "Details"
+    },
+    "backfillComplete": "Complete",
+    "backfillIncomplete": "Incomplete",
+    "reauthRequired": "Reauthorize the Xiaomi connection before starting a new synchronization. Current-process runs and durable checkpoint state remain available when Runtime reports them.",
+    "startUnknown": "The synchronization start outcome is unknown because the network response was interrupted. The page attempted a read-only status refresh without submitting another run. Check for an active run before explicitly trying again.",
+    "statusStale": "The latest status refresh failed. The displayed run may be stale; no new synchronization was started.",
+    "activeUnbind": "A synchronization is active. Unbind is unavailable until Runtime reports a terminal state.",
+    "runStatus": {
+      "queued": "Queued",
+      "running": "Running",
+      "succeeded": "Succeeded",
+      "partially_failed": "Partially failed",
+      "failed": "Failed",
+      "interrupted": "Interrupted",
+      "skipped": "Skipped"
+    },
+    "streamStatus": {
+      "pending": "Pending",
+      "running": "Running",
+      "succeeded": "Succeeded",
+      "failed": "Failed",
+      "skipped": "Skipped"
+    },
+    "healthStatus": {
+      "never_synced": "Never synced",
+      "succeeded": "Latest attempt succeeded",
+      "failed": "Latest attempt failed"
+    },
+    "streams": {
+      "profile": "Profile",
+      "daily_activity": "Daily activity",
+      "daily_heart_rate": "Daily heart rate",
+      "daily_spo2": "Daily blood oxygen",
+      "daily_sleep": "Daily sleep",
+      "sleep_sessions": "Sleep sessions",
+      "body_measurements": "Body measurements",
+      "workouts": "Workouts",
+      "unknown": "Other supported data"
+    },
+    "failureStage": {
+      "provider_read": "Xiaomi cloud reading failed. Check the connection and try again later.",
+      "record_mapping": "Xiaomi returned a record that Runtime could not interpret safely. No raw provider record is shown here.",
+      "database_write": "Runtime could not save this stream's synchronized records. Try a new synchronization later.",
+      "checkpoint_conflict": "Another update changed this stream's checkpoint. Refresh status and explicitly start a new run if needed.",
+      "authentication": "Xiaomi authentication is no longer valid. Reauthorize the connection before synchronizing again."
+    }
   },
   "disabled": {
     "title": "Mi Health is disabled",
-    "description": "An administrator has disabled this Extension. Reload the page after it is re-enabled; no further requests will be made from this page."
+    "description": "An administrator has disabled this Extension. Polling and page actions have stopped. Reload after re-enablement to see current-process runs while Runtime remains alive and durable checkpoint state."
   },
   "errors": {
     "extension_disabled": "Mi Health was disabled by an administrator. Reload the page after it is re-enabled.",
@@ -78,8 +154,14 @@
     "authentication_required": "Xiaomi authentication is required. Reauthorize with a new QR code.",
     "binding_exists": "A Xiaomi account is already bound. Refresh the status before starting another binding.",
     "not_bound": "No Xiaomi account is currently bound.",
+    "sync_in_progress": "A synchronization is already active. The page requested its authoritative Runtime status without starting another run.",
     "provider_unavailable": "Xiaomi is unavailable or returned an invalid response. Try again later.",
     "credential_protection_unavailable": "Runtime credential protection is not configured correctly. Contact the administrator; do not provide an encryption key here.",
+    "checkpoint_conflict": "Runtime detected a concurrent checkpoint update. Refresh status before explicitly trying again.",
+    "invalid_provider_record": "Xiaomi returned an invalid record that Runtime could not synchronize safely.",
+    "database_write_failed": "Runtime could not write synchronized records. Try a new synchronization later.",
+    "sync_failed": "Runtime could not complete this synchronization safely.",
+    "interrupted": "Runtime interrupted this run before completion. Start a new synchronization explicitly when ready.",
     "authentication": "Your Runtime session expired. Sign in again to continue.",
     "forbidden": "You do not have permission to perform this operation.",
     "validation": "Runtime rejected the request. Review the validation details and try again.",

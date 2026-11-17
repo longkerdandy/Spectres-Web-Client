@@ -5,7 +5,7 @@
 > Runtime project (`../Spectres-Runtime/docs/architecture/system-architecture.md`
 > and `docs/adr/`); this document covers only the frontend.
 >
-> Last updated: 2026-11-11 · Covers: v0.5.2 (Application Routing)
+> Last updated: 2026-11-17 · Covers: v0.5.4 (Mi Health Synchronization Status)
 
 ---
 
@@ -301,16 +301,37 @@ envelope; zod parameter schemas in `tool-schemas.ts`, tool payload types
 in `tool-types.ts`), and its `locales/` bundles.
 
 Mi Health is a built-in Extension under `src/extensions/mi-health/` with shared
-id and locale namespace `mi_health`. Its ordinary-user page consumes the seven
-Runtime account-binding/session REST operations through the existing token and
-request layer. QR presentation is rendered locally with `qrcode.react`; the
-waiting view also provides an explicit new-tab action for Xiaomi's official
-approval page. QR and binding state remain in memory, and the sensitive login
-URL is neither logged nor persisted. One bounded poll follows each new challenge,
-with explicit retry/cancellation and stale-response protection. Verification,
-renewal, and confirmed unbinding render authoritative Runtime responses. The
-Extension contributes no Agent tools, tool cards, Workflows, or Schedules and
-does not expose health metrics, Profile details, or synchronization controls.
+id and locale namespace `mi_health`. Its ordinary-user page consumes the Runtime
+account-binding/session operations plus manual synchronization and sync-status
+reads through the existing token and request layer. QR presentation is rendered
+locally with `qrcode.react`; the waiting view also provides an explicit new-tab
+action for Xiaomi's official approval page. QR, binding, run, and checkpoint
+presentation state remain in memory, and the sensitive login URL is neither logged
+nor persisted. One bounded poll follows each new challenge, with explicit
+retry/cancellation and stale-response protection. Verification, renewal, and
+confirmed unbinding render authoritative Runtime responses.
+
+Connection and synchronization state are independent. The synchronization card
+starts one manual `202` run per explicit action and presents Runtime's
+current-process active or latest snapshot without recording or presenting a trigger
+source. The latest run is one primary status-and-completion-time line. Sync now
+remains visible but disabled with a spinning indicator while starting or running.
+There is no standalone status-refresh action beyond initial loading, active-run
+polling, and error-specific retries. Runtime restart clears those snapshots
+without inventing an interrupted result; durable checkpoints continue to supply
+current stream health and Data coverage. One responsive table aligns safe
+per-stream run outcomes with that checkpoint state. Data coverage renders the
+checkpoint's authoritative `last_successful_window_end`, not a sync-attempt
+timestamp; current health, selected-run outcome, initial backfill, and actionable
+details remain distinct. The page polls only a mounted queued/running run every
+two seconds with one status read in flight, recovers that run after navigation or
+reload while Runtime remains alive, and stops on terminal state, disablement, or
+unmount. Reauthorization retains the synchronization overview, active runs block
+unbinding, and unbinding discloses Mi Fitness contribution and run-history
+deletion. No browser abort is described as Runtime cancellation. The Extension
+contributes no Agent tools, tool cards, Workflows, or Schedules and exposes no
+health metrics, Profile values, account identifiers, devices, or provider payloads.
+Schedule controls and automatic synchronization remain future behavior.
 
 ## 4. Internationalization (i18n)
 
@@ -460,7 +481,7 @@ branches anywhere in the code.
    of the same `/chat/{session_id}` URL restores only user and non-empty
    assistant text; reasoning and tool history remain excluded.
 
-## 8. Source Layout (v0.5.3)
+## 8. Source Layout (v0.5.4)
 
 ```text
 src/
@@ -505,14 +526,16 @@ src/
 │   │   │   └── trades-card.tsx    # list_grid_trades
 │   │   └── locales/
 │   │       └── en.json    # extension `etf_grid` namespace (English)
-│   └── mi-health/         # QR account binding + safe session lifecycle page
+│   └── mi-health/         # connection lifecycle + current-process runs + durable checkpoints
 │       ├── index.ts       # manifest (nav item + view + locales; no toolCards)
-│       ├── api.ts         # seven typed Runtime operations + safe error mapping
-│       ├── types.ts       # strict binding/challenge/poll response contracts
-│       ├── mi-health-page.tsx # state owner, request generations, and unbind dialog
+│       ├── api.ts         # nine typed Runtime operations + safe error mapping
+│       ├── types.ts       # strict binding, QR, run, and checkpoint-health contracts
+│       ├── format.ts      # safe timestamp display formatting
+│       ├── mi-health-page.tsx # independent state slices, request generations, polling, unbind dialog
 │       ├── components/
-│       │   ├── binding-status.tsx # safe timestamps + verify/renew/unbind actions
-│       │   └── qr-binding.tsx # local QR + single-poll/cancel/recovery actions
+│       │   ├── binding-status.tsx # connection state + verify/renew/unbind actions
+│       │   ├── qr-binding.tsx # local QR + single-poll/cancel/recovery actions
+│       │   └── sync-status.tsx # active/latest run, stream outcomes, and current health
 │       └── locales/
 │           └── en.json    # extension `mi_health` namespace (English)
 ├── components/
@@ -558,12 +581,16 @@ vendored source, not a runtime dependency boundary.
   scheduler-unavailable responses stay in the active dialog or Sheet. Writes
   are never retried automatically; aborting UI work is not represented as
   cancelling a server-side mutation or execution.
-- **Mi Health authentication/session failures**: safe local messages map typed
-  Runtime error codes without rendering provider bodies. Disabled Extensions stop
-  further page requests and require a reload after re-enablement. Expired, stale,
-  owner-action, and failed QR states clear sensitive presentation and offer an
-  explicit new challenge. Network and mutation failures never retry
-  automatically; only the latest challenge/request generation may update state.
+- **Mi Health authentication/session/synchronization failures**: safe local
+  messages map typed Runtime error codes without rendering provider bodies.
+  Disabled Extensions stop polling and further page requests and require a reload
+  after re-enablement. Expired, stale, owner-action, and failed QR states clear
+  sensitive presentation and offer an explicit new challenge. A failed active-run
+  status read preserves the last authoritative run as potentially stale; manual
+  start conflicts and network ambiguity trigger reads only, never another POST.
+  Terminal runs reconcile binding state, while active runs block unbinding.
+  Mutations never retry automatically, and each independent request area accepts
+  only its latest generation.
 - **Unavailable chat URL** (session deleted server-side, inaccessible, or not
   yet persisted after an interrupted first run): ChatPage presents a dedicated
   unavailable state with explicit retry and New chat recovery. Other history
@@ -581,7 +608,8 @@ vendored source, not a runtime dependency boundary.
   contract; typed Runtime REST contracts cover non-chat views.
 - Durable user data beyond the application-owned language preference belongs to
   Runtime. The active chat id comes from the URL rather than browser storage.
-  Mi Health QR, challenge, binding, and session presentation state is memory-only.
+  Mi Health QR, challenge, binding, run, checkpoint, and session presentation
+  state is memory-only.
 
 ## 11. Evolution Path (later milestones)
 
@@ -598,7 +626,9 @@ vendored source, not a runtime dependency boundary.
 ## 12. References
 
 - [`AGENTS.md`](../AGENTS.md) — project conventions, tech stack, decisions
-- [`docs/plan/v0.5.2-application-routing.md`](plan/v0.5.2-application-routing.md) — current application-routing milestone plan
+- [`docs/plan/v0.5.4-mi-health-sync-status.md`](plan/v0.5.4-mi-health-sync-status.md) — current Mi Health synchronization-status milestone plan
+- [`docs/plan/v0.5.3-conversation-presentation.md`](plan/v0.5.3-conversation-presentation.md) — completed conversation-presentation plan
+- [`docs/plan/v0.5.2-application-routing.md`](plan/v0.5.2-application-routing.md) — completed application-routing milestone plan
 - [`docs/plan/v0.5.1-chat-routing-and-deep-links.md`](plan/v0.5.1-chat-routing-and-deep-links.md) — completed chat routing and deep-links plan
 - [`docs/plan/v0.5.0-mi-health-account-binding.md`](plan/v0.5.0-mi-health-account-binding.md) — Mi Health account binding plan
 - [`docs/plan/v0.4.3-extension-enablement.md`](plan/v0.4.3-extension-enablement.md) — completed Extension enablement plan

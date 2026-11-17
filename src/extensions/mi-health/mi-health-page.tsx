@@ -16,10 +16,12 @@ import {
   cancelQRChallenge,
   createQRChallenge,
   getBindingStatus,
+  getSyncStatus,
   MiHealthApiError,
   miHealthErrorKey,
   pollQRChallenge,
   renewSession,
+  startSync,
   unbind,
   validationMessage,
   verifySession,
@@ -29,49 +31,51 @@ import {
   type ConnectionOperation,
 } from "./components/binding-status";
 import { QRBinding } from "./components/qr-binding";
-import type { BindingStatus, QRChallenge } from "./types";
+import { SyncStatusCard } from "./components/sync-status";
+import type {
+  BindingStatus,
+  QRChallenge,
+  SyncRun,
+  SyncStatus,
+} from "./types";
 
-type PageState =
-  | { phase: "loading" }
-  | { phase: "load_failed"; error: unknown }
-  | { phase: "unbound" }
-  | { phase: "authenticated"; binding: BindingStatus }
-  | { phase: "reauth_required"; binding: BindingStatus }
-  | { phase: "creating"; returnBinding: BindingStatus | null }
+type RequestArea = "binding" | "qr" | "session" | "sync" | "start";
+
+interface RequestControl {
+  generation: number;
+  controller: AbortController | null;
+}
+
+interface RequestToken {
+  generation: number;
+  controller: AbortController;
+}
+
+type QRState =
+  | { phase: "idle" }
+  | { phase: "creating" }
   | {
       phase: "waiting";
       challenge: QRChallenge;
-      returnBinding: BindingStatus | null;
       polling: boolean;
       cancelling: boolean;
       error: unknown;
     }
-  | { phase: "owner_action"; returnBinding: BindingStatus | null }
-  | {
-      phase: "failed";
-      returnBinding: BindingStatus | null;
-      errorKey: string;
-    }
-  | {
-      phase: "operation";
-      binding: BindingStatus;
-      operation: Exclude<ConnectionOperation, null>;
-    }
-  | {
-      phase: "operation_failed";
-      binding: BindingStatus;
-      operation: Exclude<ConnectionOperation, null>;
-      error: unknown;
-    }
-  | { phase: "disabled" };
+  | { phase: "owner_action" }
+  | { phase: "failed"; errorKey: string };
 
-function stateForBinding(binding: BindingStatus): PageState {
-  if (binding.status === "authenticated") return { phase: "authenticated", binding };
-  if (binding.status === "reauth_required") {
-    return { phase: "reauth_required", binding };
-  }
-  return { phase: "unbound" };
-}
+type SyncStartError =
+  | { kind: "api"; error: unknown }
+  | { kind: "ambiguous" }
+  | null;
+
+const REQUEST_AREAS: RequestArea[] = [
+  "binding",
+  "qr",
+  "session",
+  "sync",
+  "start",
+];
 
 function isDisabled(error: unknown): boolean {
   return (
@@ -97,77 +101,184 @@ function pollFailureKey(code: string | null): string {
 
 export default function MiHealthPage() {
   const { t } = useTranslation("mi_health");
-  const [state, setState] = useState<PageState>({ phase: "loading" });
+  const [binding, setBinding] = useState<BindingStatus | null>(null);
+  const [bindingLoading, setBindingLoading] = useState(true);
+  const [bindingError, setBindingError] = useState<unknown>(null);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
+  const [syncLoading, setSyncLoading] = useState(true);
+  const [syncReadError, setSyncReadError] = useState<unknown>(null);
+  const [syncStartError, setSyncStartError] = useState<SyncStartError>(null);
+  const [startingSync, setStartingSync] = useState(false);
+  const [qr, setQr] = useState<QRState>({ phase: "idle" });
+  const [sessionOperation, setSessionOperation] =
+    useState<ConnectionOperation>(null);
+  const [sessionError, setSessionError] = useState<unknown>(null);
   const [unbindOpen, setUnbindOpen] = useState(false);
-  const generationRef = useRef(0);
-  const controllersRef = useRef(new Set<AbortController>());
+  const [disabled, setDisabled] = useState(false);
+
   const mountedRef = useRef(false);
+  const disabledRef = useRef(false);
+  const syncStartPendingRef = useRef(false);
+  const sessionPendingRef = useRef(false);
+  const qrMutationPendingRef = useRef(false);
+  const previousActiveRunRef = useRef<string | null>(null);
+  const requestsRef = useRef<Record<RequestArea, RequestControl>>({
+    binding: { generation: 0, controller: null },
+    qr: { generation: 0, controller: null },
+    session: { generation: 0, controller: null },
+    sync: { generation: 0, controller: null },
+    start: { generation: 0, controller: null },
+  });
 
-  const beginRequest = useCallback(() => {
-    generationRef.current += 1;
-    for (const controller of controllersRef.current) controller.abort();
-    controllersRef.current.clear();
-    return generationRef.current;
-  }, []);
-
-  const trackController = useCallback((generation: number) => {
+  const beginRequest = useCallback((area: RequestArea): RequestToken => {
+    const current = requestsRef.current[area];
+    current.generation += 1;
+    current.controller?.abort();
     const controller = new AbortController();
-    if (generationRef.current === generation) {
-      controllersRef.current.add(controller);
-    } else {
-      controller.abort();
-    }
-    return controller;
+    current.controller = controller;
+    return { generation: current.generation, controller };
   }, []);
 
-  const isCurrent = useCallback(
-    (generation: number) =>
-      mountedRef.current && generationRef.current === generation,
-    [],
+  const finishRequest = useCallback((area: RequestArea, token: RequestToken) => {
+    const current = requestsRef.current[area];
+    if (
+      current.generation === token.generation &&
+      current.controller === token.controller
+    ) {
+      current.controller = null;
+    }
+  }, []);
+
+  const cancelRequest = useCallback((area: RequestArea) => {
+    const current = requestsRef.current[area];
+    current.generation += 1;
+    current.controller?.abort();
+    current.controller = null;
+  }, []);
+
+  const isCurrent = useCallback((area: RequestArea, token: RequestToken) => {
+    return (
+      mountedRef.current &&
+      !disabledRef.current &&
+      requestsRef.current[area].generation === token.generation
+    );
+  }, []);
+
+  const disablePage = useCallback((error: unknown): boolean => {
+    if (!isDisabled(error)) return false;
+    disabledRef.current = true;
+    for (const area of REQUEST_AREAS) {
+      const current = requestsRef.current[area];
+      current.generation += 1;
+      current.controller?.abort();
+      current.controller = null;
+    }
+    syncStartPendingRef.current = false;
+    sessionPendingRef.current = false;
+    qrMutationPendingRef.current = false;
+    setStartingSync(false);
+    setSessionOperation(null);
+    setQr({ phase: "idle" });
+    setUnbindOpen(false);
+    setDisabled(true);
+    return true;
+  }, []);
+
+  const loadBinding = useCallback(async () => {
+    if (disabledRef.current) return;
+    const token = beginRequest("binding");
+    setBindingLoading(true);
+    setBindingError(null);
+    try {
+      const result = await getBindingStatus(token.controller.signal);
+      if (isCurrent("binding", token)) {
+        setBinding(result);
+        setBindingLoading(false);
+      }
+    } catch (error) {
+      if (!isCurrent("binding", token) || token.controller.signal.aborted) return;
+      if (disablePage(error)) return;
+      setBindingError(error);
+      setBindingLoading(false);
+    } finally {
+      finishRequest("binding", token);
+    }
+  }, [beginRequest, disablePage, finishRequest, isCurrent]);
+
+  const loadSyncStatus = useCallback(
+    async (background = false) => {
+      if (disabledRef.current) return;
+      if (background && requestsRef.current.sync.controller) return;
+      const token = beginRequest("sync");
+      if (!background) {
+        setSyncLoading(true);
+        setSyncReadError(null);
+      }
+      try {
+        const result = await getSyncStatus(token.controller.signal);
+        if (isCurrent("sync", token)) {
+          setSyncStatus(result);
+          setSyncReadError(null);
+          setSyncLoading(false);
+        }
+      } catch (error) {
+        if (!isCurrent("sync", token) || token.controller.signal.aborted) return;
+        if (disablePage(error)) return;
+        setSyncReadError(error);
+        setSyncLoading(false);
+        if (
+          error instanceof MiHealthApiError &&
+          (error.code === "not_bound" || error.code === "authentication_required")
+        ) {
+          void loadBinding();
+        }
+      } finally {
+        finishRequest("sync", token);
+      }
+    },
+    [beginRequest, disablePage, finishRequest, isCurrent, loadBinding],
   );
 
-  const loadStatus = useCallback(async () => {
-    const generation = beginRequest();
-    const controller = trackController(generation);
-    setState({ phase: "loading" });
-    try {
-      const binding = await getBindingStatus(controller.signal);
-      if (isCurrent(generation)) setState(stateForBinding(binding));
-    } catch (error) {
-      if (!isCurrent(generation) || controller.signal.aborted) return;
-      setState(
-        isDisabled(error)
-          ? { phase: "disabled" }
-          : { phase: "load_failed", error },
-      );
-    } finally {
-      controllersRef.current.delete(controller);
-    }
-  }, [beginRequest, isCurrent, trackController]);
-
   useEffect(() => {
-    const controllers = controllersRef.current;
+    const requests = requestsRef.current;
     mountedRef.current = true;
-    void loadStatus();
+    void loadBinding();
+    void loadSyncStatus();
     return () => {
       mountedRef.current = false;
-      generationRef.current += 1;
-      for (const controller of controllers) controller.abort();
-      controllers.clear();
+      for (const area of REQUEST_AREAS) {
+        const current = requests[area];
+        current.generation += 1;
+        current.controller?.abort();
+        current.controller = null;
+      }
     };
-  }, [loadStatus]);
+  }, [loadBinding, loadSyncStatus]);
+
+  const activeRunId = syncStatus?.active_run?.id ?? null;
+
+  useEffect(() => {
+    if (!activeRunId || disabled) return;
+    const interval = window.setInterval(() => {
+      void loadSyncStatus(true);
+    }, 2000);
+    return () => {
+      window.clearInterval(interval);
+      cancelRequest("sync");
+    };
+  }, [activeRunId, cancelRequest, disabled, loadSyncStatus]);
+
+  useEffect(() => {
+    const previous = previousActiveRunRef.current;
+    if (previous && !activeRunId && !disabled) void loadBinding();
+    previousActiveRunRef.current = activeRunId;
+  }, [activeRunId, disabled, loadBinding]);
 
   const pollChallenge = useCallback(
-    async (
-      challenge: QRChallenge,
-      returnBinding: BindingStatus | null,
-      generation: number,
-    ) => {
-      const controller = trackController(generation);
-      setState({
+    async (challenge: QRChallenge, token: RequestToken) => {
+      setQr({
         phase: "waiting",
         challenge,
-        returnBinding,
         polling: true,
         cancelling: false,
         error: null,
@@ -175,241 +286,289 @@ export default function MiHealthPage() {
       try {
         const result = await pollQRChallenge(
           challenge.challenge_id,
-          controller.signal,
+          token.controller.signal,
         );
-        if (!isCurrent(generation)) return;
+        if (!isCurrent("qr", token)) return;
         if (result.state === "authenticated" && result.binding) {
-          setState(stateForBinding(result.binding));
+          setQr({ phase: "idle" });
+          setBinding(result.binding);
+          setBindingError(null);
+          void loadBinding();
+          void loadSyncStatus();
         } else if (result.state === "waiting") {
-          setState({
+          setQr({
             phase: "waiting",
             challenge,
-            returnBinding,
             polling: false,
             cancelling: false,
             error: null,
           });
         } else if (result.state === "owner_action_required") {
-          setState({ phase: "owner_action", returnBinding });
-        } else if (result.state === "failed") {
-          setState({
-            phase: "failed",
-            returnBinding,
-            errorKey: pollFailureKey(result.failure_code),
-          });
+          setQr({ phase: "owner_action" });
         } else {
-          setState({
+          setQr({
             phase: "failed",
-            returnBinding,
-            errorKey: "errors.request",
+            errorKey:
+              result.state === "failed"
+                ? pollFailureKey(result.failure_code)
+                : "errors.request",
           });
         }
       } catch (error) {
-        if (!isCurrent(generation) || controller.signal.aborted) return;
-        if (isDisabled(error)) {
-          setState({ phase: "disabled" });
-        } else if (
+        if (!isCurrent("qr", token) || token.controller.signal.aborted) return;
+        if (disablePage(error)) return;
+        if (
           error instanceof MiHealthApiError &&
           (error.code === "challenge_expired" ||
             error.code === "challenge_not_found")
         ) {
-          setState({
-            phase: "failed",
-            returnBinding,
-            errorKey: miHealthErrorKey(error),
-          });
+          setQr({ phase: "failed", errorKey: miHealthErrorKey(error) });
         } else if (
           error instanceof MiHealthApiError &&
           error.code === "owner_action_required"
         ) {
-          setState({ phase: "owner_action", returnBinding });
+          setQr({ phase: "owner_action" });
         } else {
-          setState({
+          setQr({
             phase: "waiting",
             challenge,
-            returnBinding,
             polling: false,
             cancelling: false,
             error,
           });
         }
       } finally {
-        controllersRef.current.delete(controller);
+        finishRequest("qr", token);
       }
     },
-    [isCurrent, trackController],
+    [disablePage, finishRequest, isCurrent, loadBinding, loadSyncStatus],
   );
 
   async function startChallenge() {
-    const returnBinding =
-      "returnBinding" in state
-        ? state.returnBinding
-        : state.phase === "reauth_required"
-          ? state.binding
-          : null;
-    const generation = beginRequest();
-    const controller = trackController(generation);
-    setState({ phase: "creating", returnBinding });
+    if (
+      disabledRef.current ||
+      qrMutationPendingRef.current ||
+      binding?.status === "authenticated"
+    ) {
+      return;
+    }
+    qrMutationPendingRef.current = true;
+    const token = beginRequest("qr");
+    setQr({ phase: "creating" });
     try {
-      const challenge = await createQRChallenge(controller.signal);
-      if (!isCurrent(generation)) return;
-      await pollChallenge(challenge, returnBinding, generation);
+      const challenge = await createQRChallenge(token.controller.signal);
+      if (!isCurrent("qr", token)) return;
+      void pollChallenge(challenge, token);
     } catch (error) {
-      if (!isCurrent(generation) || controller.signal.aborted) return;
-      setState(
-        isDisabled(error)
-          ? { phase: "disabled" }
-          : {
-              phase: "failed",
-              returnBinding,
-              errorKey: miHealthErrorKey(error),
-            },
-      );
+      if (!isCurrent("qr", token) || token.controller.signal.aborted) return;
+      if (disablePage(error)) return;
+      setQr({ phase: "failed", errorKey: miHealthErrorKey(error) });
+      finishRequest("qr", token);
     } finally {
-      controllersRef.current.delete(controller);
+      qrMutationPendingRef.current = false;
     }
   }
 
   async function cancelChallenge() {
-    if (state.phase !== "waiting") return;
-    const { challenge, returnBinding } = state;
-    const generation = beginRequest();
-    const controller = trackController(generation);
-    setState({
+    if (
+      qr.phase !== "waiting" ||
+      qrMutationPendingRef.current ||
+      disabledRef.current
+    ) {
+      return;
+    }
+    qrMutationPendingRef.current = true;
+    const { challenge } = qr;
+    const token = beginRequest("qr");
+    setQr({
       phase: "waiting",
       challenge,
-      returnBinding,
       polling: false,
       cancelling: true,
       error: null,
     });
     try {
-      await cancelQRChallenge(challenge.challenge_id, controller.signal);
-      if (!isCurrent(generation)) return;
-      setState(returnBinding ? stateForBinding(returnBinding) : { phase: "unbound" });
+      await cancelQRChallenge(challenge.challenge_id, token.controller.signal);
+      if (isCurrent("qr", token)) setQr({ phase: "idle" });
     } catch (error) {
-      if (!isCurrent(generation) || controller.signal.aborted) return;
-      if (isDisabled(error)) {
-        setState({ phase: "disabled" });
-      } else if (
+      if (!isCurrent("qr", token) || token.controller.signal.aborted) return;
+      if (disablePage(error)) return;
+      if (
         error instanceof MiHealthApiError &&
         error.code === "challenge_not_found"
       ) {
-        setState({
-          phase: "failed",
-          returnBinding,
-          errorKey: miHealthErrorKey(error),
-        });
+        setQr({ phase: "failed", errorKey: miHealthErrorKey(error) });
       } else {
-        setState({
+        setQr({
           phase: "waiting",
           challenge,
-          returnBinding,
           polling: false,
           cancelling: false,
           error,
         });
       }
     } finally {
-      controllersRef.current.delete(controller);
+      qrMutationPendingRef.current = false;
+      finishRequest("qr", token);
     }
   }
 
   async function retryPoll() {
-    if (state.phase !== "waiting" || state.polling || state.cancelling) return;
-    const generation = beginRequest();
-    await pollChallenge(state.challenge, state.returnBinding, generation);
+    if (
+      qr.phase !== "waiting" ||
+      qr.polling ||
+      qr.cancelling ||
+      disabledRef.current
+    ) {
+      return;
+    }
+    const token = beginRequest("qr");
+    await pollChallenge(qr.challenge, token);
   }
 
   async function runSessionOperation(operation: "verify" | "renew") {
-    if (state.phase !== "authenticated" && state.phase !== "operation_failed") {
+    if (
+      disabledRef.current ||
+      sessionPendingRef.current ||
+      binding?.status !== "authenticated"
+    ) {
       return;
     }
-    const { binding } = state;
-    const generation = beginRequest();
-    const controller = trackController(generation);
-    setState({ phase: "operation", binding, operation });
+    sessionPendingRef.current = true;
+    const token = beginRequest("session");
+    setSessionOperation(operation);
+    setSessionError(null);
     try {
       const result = await (operation === "verify"
-        ? verifySession(controller.signal)
-        : renewSession(controller.signal));
-      if (isCurrent(generation)) setState(stateForBinding(result));
+        ? verifySession(token.controller.signal)
+        : renewSession(token.controller.signal));
+      if (isCurrent("session", token)) setBinding(result);
     } catch (error) {
-      if (!isCurrent(generation) || controller.signal.aborted) return;
-      if (isDisabled(error)) {
-        setState({ phase: "disabled" });
-      } else if (
+      if (!isCurrent("session", token) || token.controller.signal.aborted) return;
+      if (disablePage(error)) return;
+      setSessionError(error);
+      if (
         error instanceof MiHealthApiError &&
-        error.code === "authentication_required"
+        (error.code === "authentication_required" || error.code === "not_bound")
       ) {
-        setState({
-          phase: "reauth_required",
-          binding: { ...binding, status: "reauth_required" },
-        });
-      } else if (
-        error instanceof MiHealthApiError &&
-        error.code === "not_bound"
-      ) {
-        setState({ phase: "unbound" });
-      } else {
-        setState({ phase: "operation_failed", binding, operation, error });
+        void loadBinding();
       }
     } finally {
-      controllersRef.current.delete(controller);
+      sessionPendingRef.current = false;
+      if (isCurrent("session", token)) setSessionOperation(null);
+      finishRequest("session", token);
     }
   }
 
   async function confirmUnbind() {
     if (
-      state.phase !== "authenticated" &&
-      state.phase !== "operation_failed"
+      disabledRef.current ||
+      sessionPendingRef.current ||
+      !binding ||
+      binding.status === "unbound" ||
+      syncStatus?.active_run
     ) {
       return;
     }
-    const { binding } = state;
-    const generation = beginRequest();
-    const controller = trackController(generation);
-    setState({ phase: "operation", binding, operation: "unbind" });
+    sessionPendingRef.current = true;
+    const token = beginRequest("session");
+    setSessionOperation("unbind");
+    setSessionError(null);
     try {
-      await unbind(controller.signal);
-      if (!isCurrent(generation)) return;
+      await unbind(token.controller.signal);
+      if (!isCurrent("session", token)) return;
       setUnbindOpen(false);
-      setState({ phase: "unbound" });
+      setBinding({
+        status: "unbound",
+        region: "cn",
+        bound_at: null,
+        last_verified_at: null,
+        last_renewed_at: null,
+      });
+      setSyncStatus(null);
+      setSyncReadError(null);
+      setSyncStartError(null);
+      setQr({ phase: "idle" });
     } catch (error) {
-      if (!isCurrent(generation) || controller.signal.aborted) return;
-      if (isDisabled(error)) {
-        setUnbindOpen(false);
-        setState({ phase: "disabled" });
+      if (!isCurrent("session", token) || token.controller.signal.aborted) return;
+      if (disablePage(error)) return;
+      setUnbindOpen(false);
+      setSessionError(error);
+      if (
+        error instanceof MiHealthApiError &&
+        error.code === "sync_in_progress"
+      ) {
+        void loadSyncStatus();
       } else if (
         error instanceof MiHealthApiError &&
         error.code === "not_bound"
       ) {
-        setUnbindOpen(false);
-        setState({ phase: "unbound" });
-      } else {
-        setUnbindOpen(false);
-        setState({
-          phase: "operation_failed",
-          binding,
-          operation: "unbind",
-          error,
-        });
+        void loadBinding();
       }
     } finally {
-      controllersRef.current.delete(controller);
+      sessionPendingRef.current = false;
+      if (isCurrent("session", token)) setSessionOperation(null);
+      finishRequest("session", token);
     }
   }
 
-  const pendingOperation: ConnectionOperation =
-    state.phase === "operation" ? state.operation : null;
-  const operationError =
-    state.phase === "operation_failed" ? state.error : null;
-  const operationBinding =
-    state.phase === "authenticated" ||
-    state.phase === "operation" ||
-    state.phase === "operation_failed"
-      ? state.binding
-      : null;
+  async function beginSync() {
+    if (
+      disabledRef.current ||
+      syncStartPendingRef.current ||
+      binding?.status !== "authenticated" ||
+      syncStatus?.active_run
+    ) {
+      return;
+    }
+    syncStartPendingRef.current = true;
+    const token = beginRequest("start");
+    setStartingSync(true);
+    setSyncStartError(null);
+    try {
+      const run: SyncRun = await startSync(token.controller.signal);
+      if (!isCurrent("start", token)) return;
+      const active = run.status === "queued" || run.status === "running";
+      setSyncStatus((current) => ({
+        active_run: active ? run : null,
+        last_run: active ? (current?.last_run ?? null) : run,
+        streams: current?.streams ?? [],
+      }));
+    } catch (error) {
+      if (!isCurrent("start", token) || token.controller.signal.aborted) return;
+      if (disablePage(error)) return;
+      if (error instanceof TypeError) {
+        setSyncStartError({ kind: "ambiguous" });
+        void loadSyncStatus();
+      } else {
+        setSyncStartError({ kind: "api", error });
+        if (error instanceof MiHealthApiError) {
+          if (error.code === "sync_in_progress") void loadSyncStatus();
+          if (error.code === "not_bound" || error.code === "authentication_required") {
+            void loadBinding();
+          }
+        }
+      }
+    } finally {
+      syncStartPendingRef.current = false;
+      if (isCurrent("start", token)) setStartingSync(false);
+      finishRequest("start", token);
+    }
+  }
+
+  const activeSync = Boolean(syncStatus?.active_run);
+  const showSync = binding?.status !== "unbound";
+  const startErrorMessage = syncStartError
+    ? syncStartError.kind === "ambiguous"
+      ? t("errors.network")
+      : t(miHealthErrorKey(syncStartError.error))
+    : null;
+  const startErrorDescription = syncStartError?.kind === "ambiguous"
+    ? t("sync.startUnknown")
+    : null;
+  const startValidation = syncStartError?.kind === "api"
+    ? validationMessage(syncStartError.error)
+    : null;
 
   return (
     <div className="flex h-full flex-col">
@@ -418,135 +577,186 @@ export default function MiHealthPage() {
         <p className="text-sm text-muted-foreground">{t("page.description")}</p>
       </header>
       <div className="flex-1 overflow-auto px-6 py-4">
-        <div className="mx-auto max-w-3xl space-y-4">
-          {state.phase === "loading" && (
-            <div
-              className="flex items-center gap-2 text-sm text-muted-foreground"
-              role="status"
-            >
-              <Loader2 className="size-4 animate-spin" />
-              {t("loading")}
-            </div>
-          )}
-          {state.phase === "load_failed" && (
-            <Alert variant="destructive">
-              <CircleAlert />
-              <AlertTitle>{t(miHealthErrorKey(state.error))}</AlertTitle>
-              <AlertDescription>
-                {validationMessage(state.error)}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="mt-3"
-                  onClick={() => void loadStatus()}
-                >
-                  {t("actions.retryStatus")}
-                </Button>
-              </AlertDescription>
-            </Alert>
-          )}
-          {state.phase === "disabled" && (
+        <div className="mx-auto max-w-7xl space-y-4">
+          {disabled ? (
             <Alert>
               <CircleAlert />
               <AlertTitle>{t("disabled.title")}</AlertTitle>
               <AlertDescription>{t("disabled.description")}</AlertDescription>
             </Alert>
-          )}
-          {(state.phase === "unbound" ||
-            state.phase === "reauth_required" ||
-            state.phase === "creating" ||
-            state.phase === "waiting" ||
-            state.phase === "owner_action" ||
-            state.phase === "failed") && (
+          ) : (
             <>
-              {state.phase === "reauth_required" && (
-                <Alert>
+              {bindingLoading && (
+                <div
+                  className="flex items-center gap-2 text-sm text-muted-foreground"
+                  role="status"
+                >
+                  <Loader2 className="size-4 animate-spin" />
+                  {t("loading")}
+                </div>
+              )}
+              {bindingError && (
+                <Alert variant="destructive">
                   <CircleAlert />
-                  <AlertTitle>{t("status.reauth_required")}</AlertTitle>
+                  <AlertTitle>{t(miHealthErrorKey(bindingError))}</AlertTitle>
                   <AlertDescription>
-                    {t("connection.reauthNeeded")}
+                    {validationMessage(bindingError)}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="mt-3"
+                      onClick={() => void loadBinding()}
+                    >
+                      {t("actions.retryStatus")}
+                    </Button>
                   </AlertDescription>
                 </Alert>
               )}
-              <QRBinding
-                mode={
-                  state.phase === "waiting"
-                    ? "waiting"
-                    : state.phase === "owner_action"
-                      ? "owner_action_required"
-                      : state.phase === "failed"
-                        ? "failed"
-                        : "initial"
-                }
-                reauthorizing={
-                  state.phase === "reauth_required" ||
-                  ("returnBinding" in state &&
-                    state.returnBinding?.status === "reauth_required")
-                }
-                challenge={state.phase === "waiting" ? state.challenge : null}
-                starting={state.phase === "creating"}
-                polling={state.phase === "waiting" && state.polling}
-                cancelling={state.phase === "waiting" && state.cancelling}
-                errorMessage={
-                  state.phase === "waiting" && state.error
-                    ? t(miHealthErrorKey(state.error))
-                    : state.phase === "failed"
-                      ? t(state.errorKey)
-                      : null
-                }
-                validationMessage={
-                  state.phase === "waiting"
-                    ? validationMessage(state.error)
-                    : null
-                }
-                onStart={() => void startChallenge()}
-                onCancel={() => void cancelChallenge()}
-                onRetryPoll={() => void retryPoll()}
-              />
+              {binding && binding.status !== "unbound" && (
+                <BindingStatusCard
+                  binding={binding}
+                  pending={sessionOperation}
+                  activeSync={activeSync}
+                  errorMessage={
+                    sessionError ? t(miHealthErrorKey(sessionError)) : null
+                  }
+                  validationMessage={validationMessage(sessionError)}
+                  onVerify={() => void runSessionOperation("verify")}
+                  onRenew={() => void runSessionOperation("renew")}
+                  onUnbind={() => setUnbindOpen(true)}
+                />
+              )}
+              {binding?.status === "reauth_required" && (
+                <Alert>
+                  <CircleAlert />
+                  <AlertTitle>{t("status.reauth_required")}</AlertTitle>
+                  <AlertDescription>{t("connection.reauthNeeded")}</AlertDescription>
+                </Alert>
+              )}
+              {binding && (binding.status !== "authenticated" || qr.phase !== "idle") && (
+                <QRBinding
+                  mode={
+                    qr.phase === "waiting"
+                      ? "waiting"
+                      : qr.phase === "owner_action"
+                        ? "owner_action_required"
+                        : qr.phase === "failed"
+                          ? "failed"
+                          : "initial"
+                  }
+                  reauthorizing={binding.status === "reauth_required"}
+                  challenge={qr.phase === "waiting" ? qr.challenge : null}
+                  starting={qr.phase === "creating"}
+                  polling={qr.phase === "waiting" && qr.polling}
+                  cancelling={qr.phase === "waiting" && qr.cancelling}
+                  errorMessage={
+                    qr.phase === "waiting" && qr.error
+                      ? t(miHealthErrorKey(qr.error))
+                      : qr.phase === "failed"
+                        ? t(qr.errorKey)
+                        : null
+                  }
+                  validationMessage={
+                    qr.phase === "waiting" ? validationMessage(qr.error) : null
+                  }
+                  onStart={() => void startChallenge()}
+                  onCancel={() => void cancelChallenge()}
+                  onRetryPoll={() => void retryPoll()}
+                />
+              )}
+              {showSync && syncLoading && !syncStatus && (
+                <div
+                  className="flex items-center gap-2 text-sm text-muted-foreground"
+                  role="status"
+                >
+                  <Loader2 className="size-4 animate-spin" />
+                  {t("actions.refreshingStatus")}
+                </div>
+              )}
+              {showSync && syncReadError && !syncStatus && (
+                <Alert variant="destructive">
+                  <CircleAlert />
+                  <AlertTitle>{t(miHealthErrorKey(syncReadError))}</AlertTitle>
+                  <AlertDescription>
+                    {validationMessage(syncReadError)}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="mt-3"
+                      onClick={() => void loadSyncStatus()}
+                    >
+                      {t("actions.retrySyncStatus")}
+                    </Button>
+                  </AlertDescription>
+                </Alert>
+              )}
+              {showSync && syncReadError && syncStatus && (
+                <Alert variant="destructive">
+                  <CircleAlert />
+                  <AlertTitle>{t(miHealthErrorKey(syncReadError))}</AlertTitle>
+                  <AlertDescription>
+                    {t("sync.statusStale")}
+                    {validationMessage(syncReadError) && (
+                      <span className="mt-1 block">
+                        {validationMessage(syncReadError)}
+                      </span>
+                    )}
+                  </AlertDescription>
+                </Alert>
+              )}
+              {showSync && syncStatus && (
+                <SyncStatusCard
+                  status={syncStatus}
+                  authenticated={binding?.status === "authenticated"}
+                  reauthorizationRequired={binding?.status === "reauth_required"}
+                  starting={startingSync}
+                  startErrorMessage={startErrorMessage}
+                  startErrorDescription={startErrorDescription}
+                  validationMessage={startValidation}
+                  onStart={() => void beginSync()}
+                />
+              )}
             </>
-          )}
-          {operationBinding && (
-            <BindingStatusCard
-              binding={operationBinding}
-              pending={pendingOperation}
-              errorMessage={
-                operationError ? t(miHealthErrorKey(operationError)) : null
-              }
-              validationMessage={validationMessage(operationError)}
-              onVerify={() => void runSessionOperation("verify")}
-              onRenew={() => void runSessionOperation("renew")}
-              onUnbind={() => setUnbindOpen(true)}
-            />
           )}
         </div>
       </div>
       <Dialog
         open={unbindOpen}
         onOpenChange={(open) => {
-          if (!open && pendingOperation === "unbind") return;
+          if (!open && sessionOperation === "unbind") return;
           setUnbindOpen(open);
         }}
       >
-        <DialogContent showCloseButton={pendingOperation !== "unbind"}>
+        <DialogContent showCloseButton={sessionOperation !== "unbind"}>
           <DialogHeader>
             <DialogTitle>{t("unbind.title")}</DialogTitle>
             <DialogDescription>{t("unbind.description")}</DialogDescription>
           </DialogHeader>
+          {activeSync && (
+            <Alert>
+              <AlertDescription>{t("sync.activeUnbind")}</AlertDescription>
+            </Alert>
+          )}
           <DialogFooter>
             <DialogClose asChild>
-              <Button variant="outline" disabled={pendingOperation === "unbind"}>
+              <Button variant="outline" disabled={sessionOperation === "unbind"}>
                 {t("actions.cancel")}
               </Button>
             </DialogClose>
             <Button
               variant="destructive"
-              disabled={pendingOperation !== null || !operationBinding}
+              disabled={
+                sessionOperation !== null ||
+                !binding ||
+                binding.status === "unbound" ||
+                activeSync
+              }
               onClick={() => void confirmUnbind()}
             >
-              {pendingOperation === "unbind" && (
+              {sessionOperation === "unbind" && (
                 <Loader2 className="animate-spin" />
               )}
-              {pendingOperation === "unbind"
+              {sessionOperation === "unbind"
                 ? t("actions.unbinding")
                 : t("unbind.confirm")}
             </Button>
